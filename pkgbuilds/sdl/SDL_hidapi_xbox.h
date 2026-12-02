@@ -9,8 +9,7 @@
 #include "../nxdk/joystick/SDL_xboxjoystick.h"
 #include <usbh_lib.h>
 
-enum
-{
+enum {
     XBOX_USB_PACKET_SIZE = 64,
     XBOX_USB_CONTROL_SIZE = 4096,
     XBOX_USB_PENDING_READS = 8,
@@ -24,8 +23,7 @@ enum
     XBOX_HID_FEATURE = 3
 };
 
-typedef struct XboxHIDInterface
-{
+typedef struct XboxHIDInterface {
     IFACE_T *iface;
     EP_INFO_T *in;
     EP_INFO_T *out;
@@ -41,8 +39,7 @@ typedef struct XboxHIDInterface
     struct XboxHIDInterface *next;
 } XboxHIDInterface;
 
-struct hid_device_
-{
+struct hid_device_ {
     XboxHIDInterface *interface;
     struct hid_device_info *info;
     UTR_T *reads[XBOX_USB_PENDING_READS];
@@ -242,7 +239,7 @@ static bool XboxHID_HasGamepadUsage(XboxHIDInterface *interface)
         case 0x08: // Usage
             usage = length == 4 ? value : (page << 16) | value;
             break;
-        case 0xA0: // Collection
+        case 0xA0:                            // Collection
             if (depth++ == 0 && value == 1) { // Application
                 Uint16 usage_page = (Uint16)(usage >> 16);
                 Uint16 id = (Uint16)usage;
@@ -276,15 +273,15 @@ static bool XboxHID_HasGamepadUsage(XboxHIDInterface *interface)
 static bool XboxHID_IsXboxInterface(const DESC_DEV_T *device, const DESC_IF_T *iface)
 {
     const bool receiver = device->idVendor == USB_VENDOR_MICROSOFT &&
-        (device->idProduct == USB_PRODUCT_XBOX360_WIRELESS_RECEIVER ||
-         device->idProduct == USB_PRODUCT_XBOX360_WIRELESS_RECEIVER_THIRDPARTY1 ||
-         device->idProduct == USB_PRODUCT_XBOX360_WIRELESS_RECEIVER_THIRDPARTY2);
+                          (device->idProduct == USB_PRODUCT_XBOX360_WIRELESS_RECEIVER ||
+                           device->idProduct == USB_PRODUCT_XBOX360_WIRELESS_RECEIVER_THIRDPARTY1 ||
+                           device->idProduct == USB_PRODUCT_XBOX360_WIRELESS_RECEIVER_THIRDPARTY2);
     return iface->bInterfaceClass == 0xFF &&
-        ((iface->bInterfaceSubClass == 93 &&
-          (iface->bInterfaceProtocol == 1 || iface->bInterfaceProtocol == 129)) ||
-         (iface->bInterfaceSubClass == 71 && iface->bInterfaceProtocol == 208 &&
-          iface->bInterfaceNumber == 0) ||
-         (receiver && iface->bInterfaceProtocol == 0));
+           ((iface->bInterfaceSubClass == 93 &&
+             (iface->bInterfaceProtocol == 1 || iface->bInterfaceProtocol == 129)) ||
+            (iface->bInterfaceSubClass == 71 && iface->bInterfaceProtocol == 208 &&
+             iface->bInterfaceNumber == 0) ||
+            (receiver && iface->bInterfaceProtocol == 0));
 }
 
 static int XboxHID_Probe(IFACE_T *iface)
@@ -376,8 +373,7 @@ static void XboxHID_Disconnect(IFACE_T *iface)
 }
 
 static UDEV_DRV_T xbox_hid_driver = {
-    XboxHID_Probe, XboxHID_Disconnect, NULL, NULL
-};
+    XboxHID_Probe, XboxHID_Disconnect, NULL, NULL};
 
 bool SDL_XBOX_RegisterHID(void)
 {
