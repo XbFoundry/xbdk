@@ -2,7 +2,7 @@
 
 pkgname=sdl
 pkgver=3.4.20
-pkgrel=5
+pkgrel=6
 pkgdesc='Cross-platform multimedia library for graphics, audio, and input'
 arch=('xbox')
 url='https://github.com/libsdl-org/SDL'
@@ -10,7 +10,7 @@ license=(
     'MIT'
     'Zlib'
 )
-depends=('libusbohci')
+depends=('libusbohci>=0.r24.6a0c5fe-3')
 makedepends=(
     'xbdk'
     'clang'
@@ -40,11 +40,14 @@ _patches=(
     '0007-add-xbox-texture-swizzling.patch'
     '0008-add-xgu-renderer.patch'
     '0009-add-xbox-cmake-build.patch'
+    '0010-enable-xbox-usb-hidapi.patch'
+    '0011-backport-steam-triton-haptics.patch'
 )
 source=(
     "https://github.com/libsdl-org/SDL/releases/download/release-$pkgver/SDL3-$pkgver.tar.gz"
     "xgu-$_xgu_commit.tar.gz::https://github.com/Ryzee119/xgu/archive/$_xgu_commit.tar.gz"
     "${_patches[@]}"
+    'SDL_hidapi_xbox.h'
 )
 sha256sums=(
     'f3bb06f55bed9557227a700af2ea62e49497ebdf58037732a731a5fb3ef8581f'
@@ -58,6 +61,9 @@ sha256sums=(
     'a4494dfbc69d3cedf90a99005838dedfe383f4746a322f944c5f9f75a9b47356'
     '1d9dd3f918fdad29149c0930a53a74c986a162b66d5cddeb80db04eec428f701'
     '3458d88d91f5060bc4a714d29705b0da20c6b8f9f465dbd100e6f699a5fccd16'
+    '6beb851d15366e78b14cde2d450f38af42b989e5cc52de483c851841b071025d'
+    '6923796d90f42e033d8db1abab5db19b05fb88ef14046bb7f8e66892636fee3f'
+    '2fa3350b971abe500932d9e74f02827179394aab96bdb2391fe0ba5879031183'
 )
 
 prepare() {
@@ -66,6 +72,7 @@ prepare() {
     for patch_file in "${_patches[@]}"; do
         patch -Np1 --fuzz=0 -i "$srcdir/$patch_file"
     done
+    install -m644 "$srcdir/SDL_hidapi_xbox.h" src/hidapi/
     install -d src/nxdk/render/xgu
     cp -a "$srcdir/xgu-$_xgu_commit/." src/nxdk/render/xgu/
 }
@@ -80,7 +87,7 @@ build() {
         -DCMAKE_BUILD_TYPE=Release \
         -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_RELOCATABLE=ON \
         -DSDL_DUMMYAUDIO=OFF -DSDL_DUMMYVIDEO=OFF -DSDL_OFFSCREEN=OFF \
-        -DSDL_HIDAPI=OFF -DSDL_VIRTUAL_JOYSTICK=OFF -DSDL_TESTS=OFF \
+        -DSDL_HIDAPI=ON -DSDL_HIDAPI_LIBUSB=OFF -DSDL_VIRTUAL_JOYSTICK=OFF -DSDL_TESTS=OFF \
         -DSDL_INSTALL_TESTS=OFF -DSDL_INSTALL_DOCS=OFF
     cmake --build "$srcdir/build"
 }
@@ -95,6 +102,7 @@ check() {
         _XBOX_bootstrap \
         _XBOXAUDIO_bootstrap \
         _SDL_XBOX_JoystickDriver \
+        _SDL_HIDAPI_JoystickDriver \
         _nxdk_RenderDriver; do
         if ! grep -q "^${symbol} " <<< "$symbols"; then
             printf 'SDL3 archive is missing %s\n' "$symbol" >&2

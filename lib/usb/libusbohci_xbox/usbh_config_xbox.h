@@ -56,8 +56,9 @@
    May allocate one or more units depend on hardware descriptor type.                                 */
 #define MEM_POOL_UNIT_SIZE     128     /*!< A fixed hard coding setting. Do not change it!            */
 #ifndef MEM_POOL_UNIT_NUM
-//Four S controllers with their internal hub use about 50 'units'. Roughly double it for safe measure
-#define MEM_POOL_UNIT_NUM      96      /*!< Increase this or heap size if memory allocate failed.     */
+/* Modern HID pads queue multiple input transfers per interface. A USB
+   receiver can expose four interfaces even with no controllers paired. */
+#define MEM_POOL_UNIT_NUM      256
 #endif
 
 /* USB library memory pool for device descriptors, pipe tranfer buffers etc.                          */

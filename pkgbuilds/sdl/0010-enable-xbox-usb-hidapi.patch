@@ -1,0 +1,260 @@
+Subject: Use SDL HIDAPI controller drivers with the shared Xbox USB host
+
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1462,6 +1462,13 @@
+   )
+   set(HAVE_SDL_AUDIO TRUE)
+   set(HAVE_SDL_VIDEO TRUE)
++  CheckHIDAPI()
++  if(SDL_JOYSTICK_HIDAPI)
++    sdl_compile_definitions(PRIVATE SDL_JOYSTICK_HIDAPI=1)
++  endif()
++  if(SDL_HIDAPI_DISABLED)
++    sdl_compile_definitions(PRIVATE SDL_HIDAPI_DISABLED=1)
++  endif()
+   set(HAVE_SDL_JOYSTICK TRUE)
+   set(HAVE_SDL_FILESYSTEM TRUE)
+   set(HAVE_SDL_FSOPS TRUE)
+--- a/src/nxdk/joystick/SDL_xboxjoystick.h
++++ b/src/nxdk/joystick/SDL_xboxjoystick.h
+@@ -9,5 +9,12 @@
+ #include <../src/joystick/SDL_sysjoystick.h>
+ 
+ void SDL_XBOX_PumpUSBInput(void);
++bool SDL_XBOX_InitUSB(void);
++void SDL_XBOX_LockUSB(void);
++void SDL_XBOX_UnlockUSB(void);
++void SDL_XBOX_PollUSB(void);
++#ifndef SDL_HIDAPI_DISABLED
++bool SDL_XBOX_RegisterHID(void);
++#endif
+ 
+ #endif /* SDL_xboxjoystick_h_ */
+--- a/src/nxdk/joystick/SDL_xboxjoystick.c
++++ b/src/nxdk/joystick/SDL_xboxjoystick.c
+@@ -229,7 +229,9 @@
+     return 0;
+ }
+ 
+-static bool core_has_init = false;
++static bool core_has_init;
++static bool xid_has_initialized;
++static SDL_Mutex *usb_mutex;
+ static SDL_XboxUSBInputCallback usb_input_initialize;
+ static SDL_XboxUSBInputCallback usb_input_pump;
+ 
+@@ -248,49 +250,97 @@
+ void SDL_XBOX_PumpUSBInput(void)
+ {
+     if (core_has_init && usb_input_pump) {
++        SDL_XBOX_LockUSB();
+         usb_input_pump();
++        SDL_XBOX_UnlockUSB();
++    }
++}
++
++bool SDL_XBOX_InitUSB(void)
++{
++    if (core_has_init) {
++        return true;
++    }
++    usb_mutex = SDL_CreateMutex();
++    if (!usb_mutex) {
++        return false;
++    }
++    usbh_core_init();
++    usbh_xid_init();
++#ifndef SDL_HIDAPI_DISABLED
++    if (!SDL_XBOX_RegisterHID()) {
++        SDL_DestroyMutex(usb_mutex);
++        usb_mutex = NULL;
++        usbh_core_deinit();
++        return SDL_SetError("Could not register the Xbox USB HID driver");
++    }
++#endif
++    core_has_init = true;
++    if (usb_input_initialize) {
++        usb_input_initialize();
++    }
++    return true;
++}
++
++void SDL_XBOX_LockUSB(void)
++{
++    SDL_LockMutex(usb_mutex);
++}
++
++void SDL_XBOX_UnlockUSB(void)
++{
++    SDL_UnlockMutex(usb_mutex);
++}
++
++void SDL_XBOX_PollUSB(void)
++{
++    // Protect XID device lists from a standalone HIDAPI enumeration on another thread.
++    const bool joystick_lock = SDL_JoysticksInitialized();
++    if (joystick_lock) {
++        SDL_LockJoysticks();
++    }
++    SDL_XBOX_LockUSB();
++    Uint64 now = SDL_GetTicks();
++    if (now - last_hub_poll_ms >= HUB_POLL_INTERVAL_MS) {
++        usbh_pooling_hubs();
++        last_hub_poll_ms = now;
++    }
++    SDL_XBOX_UnlockUSB();
++    if (joystick_lock) {
++        SDL_UnlockJoysticks();
+     }
+ }
+ 
+ static bool SDL_XBOX_JoystickInit(void)
+ {
++    if (!SDL_XBOX_InitUSB()) {
++        return false;
++    }
++    SDL_XBOX_LockUSB();
+     KIRQL prev_irql = KeRaiseIrqlToDpcLevel();
+     uid_event_write_index = 0;
+     uid_event_read_index = 0;
+     KfLowerIrql(prev_irql);
+-
+-    bool already_initialized = core_has_init;
+-    if (!core_has_init) {
+-        usbh_core_init();
+-        usbh_xid_init();
+-        if (usb_input_initialize) {
+-            usb_input_initialize();
+-        }
+-        core_has_init = true;
+-    }
+     usbh_install_xid_conn_callback(connection_callback, disconnect_callback);
+ 
+-    if (already_initialized) {
+-        // Re-enqueue already-enumerated controllers if the subsystem was re-initialized
+-        xid_dev_t *xid_dev = usbh_xid_get_device_list();
+-        while (xid_dev != NULL) {
+-            if (xid_dev->xid_desc.bType == XID_TYPE_GAMECONTROLLER) {
+-                push_connection_event(xid_dev->uid, true);
+-            }
+-            xid_dev = xid_dev->next;
+-        }
+-    } else {
++    // Re-enqueue controllers after reopening SDL or after standalone HIDAPI use.
++    for (xid_dev_t *device = usbh_xid_get_device_list(); device; device = device->next) {
++        if (device->xid_desc.bType == XID_TYPE_GAMECONTROLLER) {
++            push_connection_event(device->uid, true);
++        }
++    }
+ #ifndef SDL_DISABLE_JOYSTICK_INIT_DELAY
+-        // Ensure all connected devices have completed enumeration and are running.
+-        // ~200ms per device; ~500ms is time for 1 hub + 1 controller.
+-        for (Sint32 i = 0; i < 500; i++) {
++    if (!xid_has_initialized) {
++        // Give devices already connected at startup time to enumerate.
++        for (Sint32 i = 0; i < 500; ++i) {
+             usbh_pooling_hubs();
+             SDL_Delay(1);
+         }
++    }
+ #endif
+-    }
+-
++    xid_has_initialized = true;
+     last_hub_poll_ms = SDL_GetTicks();
++    SDL_XBOX_UnlockUSB();
+     return true;
+ }
+ 
+@@ -310,11 +360,7 @@
+ 
+ static void SDL_XBOX_JoystickDetect(void)
+ {
+-    Uint64 now = SDL_GetTicks();
+-    if ((now - last_hub_poll_ms) >= HUB_POLL_INTERVAL_MS) {
+-        usbh_pooling_hubs();
+-        last_hub_poll_ms = now;
+-    }
++    SDL_XBOX_PollUSB();
+ 
+     // Process any queued connection events
+     controller_connection_event_t event;
+@@ -502,7 +548,10 @@
+     JOY_DBGMSG("joystick name: %s\n", SDL_XBOX_JoystickGetDeviceName(device_index));
+ 
+     // Start reading interrupt pipe
+-    if (usbh_xid_read(xid_dev, 0, (void *)int_read_callback) != USBH_OK) {
++    SDL_XBOX_LockUSB();
++    int usb_result = usbh_xid_read(xid_dev, 0, (void *)int_read_callback);
++    SDL_XBOX_UnlockUSB();
++    if (usb_result != USBH_OK) {
+         joystick->hwdata->read_pending = false;
+     }
+ 
+@@ -523,7 +572,10 @@
+         return true;
+     }
+ 
+-    if (usbh_xid_rumble(joystick->hwdata->xid_dev, low_frequency_rumble, high_frequency_rumble) != USBH_OK) {
++    SDL_XBOX_LockUSB();
++    int usb_result = usbh_xid_rumble(joystick->hwdata->xid_dev, low_frequency_rumble, high_frequency_rumble);
++    SDL_XBOX_UnlockUSB();
++    if (usb_result != USBH_OK) {
+         return false;
+     }
+ 
+@@ -588,7 +640,10 @@
+ 
+     // Re-arm the interrupt IN pipe only after the previous UTR completed
+     if (need_rearm) {
+-        if (usbh_xid_read(joystick->hwdata->xid_dev, 0, (void *)int_read_callback) != USBH_OK) {
++        SDL_XBOX_LockUSB();
++        int usb_result = usbh_xid_read(joystick->hwdata->xid_dev, 0, (void *)int_read_callback);
++        SDL_XBOX_UnlockUSB();
++        if (usb_result != USBH_OK) {
+             joystick->hwdata->read_pending = false;
+         }
+     }
+@@ -668,7 +723,9 @@
+         xid_dev->user_data = NULL;
+         KfLowerIrql(prev_irql);
+ 
++        SDL_XBOX_LockUSB();
+         usbh_xid_rumble(xid_dev, 0, 0);
++        SDL_XBOX_UnlockUSB();
+         JOY_DBGMSG("Closing joystick: %u\n", xid_dev->uid);
+         JOY_DBGMSG("joystick player_index: %i\n", joystick->player_index);
+     }
+--- a/src/hidapi/SDL_hidapi.c
++++ b/src/hidapi/SDL_hidapi.c
+@@ -373,11 +373,20 @@
+     }
+ }
+ 
++#ifdef SDL_PLATFORM_NXDK
++static Uint32 SDL_XBOX_HIDDeviceChangeCount(void);
++#endif
++
+ static void HIDAPI_UpdateDiscovery(void)
+ {
+     if (!SDL_HIDAPI_discovery.m_bInitialized) {
+         HIDAPI_InitializeDiscovery();
+     }
++
++#ifdef SDL_PLATFORM_NXDK
++    SDL_HIDAPI_discovery.m_unDeviceChangeCounter = SDL_XBOX_HIDDeviceChangeCount();
++    return;
++#endif
+ 
+     if (!SDL_HIDAPI_discovery.m_bCanGetNotifications) {
+         const Uint32 SDL_HIDAPI_DETECT_INTERVAL_MS = 3000; // Update every 3 seconds
+@@ -597,6 +606,8 @@
+ #include "SDL_hidapi_android.h"
+ #elif defined(SDL_PLATFORM_IOS) || defined(SDL_PLATFORM_TVOS)
+ #include "SDL_hidapi_ios.h"
++#elif defined(SDL_PLATFORM_NXDK)
++#include "SDL_hidapi_xbox.h"
+ #endif
+ 
+ #undef api_version
