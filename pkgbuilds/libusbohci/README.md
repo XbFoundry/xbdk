@@ -27,3 +27,25 @@ CMake targets, Makefile options, or pkg-config modules.
 The package builds the libraries with the SDK's USB configuration. Rebuild
 the package when changing compile-time settings such as the USB memory pool
 or the maximum number of XID devices.
+
+## Bluetooth Classic gamepads
+
+`btgamepad.h` provides a Bluetooth Classic HID host over one USB Bluetooth
+radio. SDL starts and polls it automatically. Applications using the host
+directly can register it after starting USB and poll it on the USB thread.
+The API lists discovered candidates and saved bonds, pairs with a selected
+address, forgets a saved bond, and exposes the latest raw HID report per slot.
+
+In **bluetooth_gamepad**, press **Y** on a working gamepad to scan. Put the new
+gamepad into sync mode, choose it by name or Bluetooth address with the
+D-pad, and press **A** to pair. Move a stick and check that the report count
+increases. Press **X** to open the saved-device list and press **A** twice on a
+device to forget it and disconnect it.
+
+Titles using the SDK store Bluetooth Classic bonds in `E:\xbdk\bluetooth` by
+the USB adapter's Bluetooth address. Use the same radio in another title to
+reuse its bonds. The host tries saved addresses when the radio starts and
+accepts reconnects from saved devices when they wake. Two snapshots retain
+the last complete copy after an interrupted write. The sample shows
+**Session only** if storage is unavailable.
+Keep this directory private when sharing disk images or logs.

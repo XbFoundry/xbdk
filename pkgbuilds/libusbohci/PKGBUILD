@@ -2,7 +2,7 @@
 
 pkgname=libusbohci
 pkgver=0.r24.6a0c5fe
-pkgrel=5
+pkgrel=7
 pkgdesc='USB host library with the Xbox OHCI and XID integration'
 arch=('xbox')
 url='https://github.com/XboxDev/libusbohci'
@@ -75,7 +75,8 @@ check() {
 
     llvm-nm --defined-only --extern-only --format=posix "$srcdir/nxdk_usb.lib" > core-symbols.txt
     for symbol in _usbh_core_init _usbh_core_deinit _usbh_pooling_hubs _usbh_xid_init _xbox_hci_register \
-        _xbox_hci_read_acl; do
+        _xbox_hci_read_acl _xbox_bt_gamepads_register _xbox_bt_gamepads_read \
+        _xbox_bt_gamepads_scan _xbox_bt_gamepads_pair _xbox_bt_gamepads_unpair; do
         if ! grep -q "^$symbol " core-symbols.txt; then
             printf 'USB core archive is missing %s\n' "$symbol" >&2
             return 1
@@ -100,7 +101,7 @@ package() {
 
     install -Dm644 "$srcdir/nxdk_usb.lib" "$prefix/lib/nxdk_usb.lib"
     install -Dm644 -t "$prefix/include/usb/libusbohci/inc" "$usb_dir"/inc/*.h
-    install -Dm644 -t "$prefix/include/usb/libusbohci_xbox" "$xbox_usb"/{bthci,usb_xfer,usbh_config_xbox,xid_driver}.h
+    install -Dm644 -t "$prefix/include/usb/libusbohci_xbox" "$xbox_usb"/{bthci,btgamepad,usb_xfer,usbh_config_xbox,xid_driver}.h
     install -Dm644 "$usb_dir/LICENSE.txt" "$licenses/LICENSE.txt"
     install -Dm644 "$usb_dir/DISCLAIMER.md" "$licenses/DISCLAIMER.md"
     install -Dm644 "$srcdir/LICENSE.xid" "$licenses/LICENSE.xid"

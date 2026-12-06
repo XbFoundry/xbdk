@@ -70,6 +70,7 @@ int main(void)
 
 #ifdef XBDK_SAMPLE_BUNDLE
     // SDL starts and polls the USB core when gamepad support is active.
+    SDL_SetHint(SDL_HINT_XBOX_BLUETOOTH_GAMEPADS, "0");
     SDL_SetXboxUSBInputCallbacks(install_usb_callbacks, pump_usb_tests);
     SDL_SetMainReady();
     // Leave the Puck's HID handles available for raw reads in this sample.

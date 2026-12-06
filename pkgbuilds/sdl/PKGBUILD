@@ -2,7 +2,7 @@
 
 pkgname=sdl
 pkgver=3.4.20
-pkgrel=9
+pkgrel=10
 pkgdesc='Cross-platform multimedia library for graphics, audio, and input'
 arch=('xbox')
 url='https://github.com/libsdl-org/SDL'
@@ -10,7 +10,7 @@ license=(
     'MIT'
     'Zlib'
 )
-depends=('libusbohci>=0.r24.6a0c5fe-5')
+depends=('libusbohci>=0.r24.6a0c5fe-7')
 makedepends=(
     'xbdk'
     'clang'
@@ -44,6 +44,7 @@ _patches=(
     '0011-backport-steam-triton-haptics.patch'
     '0012-report-initial-joystick-state.patch'
     '0013-fix-steam-puck-reconnect.patch'
+    '0014-add-xbox-bluetooth-gamepads.patch'
 )
 source=(
     "https://github.com/libsdl-org/SDL/releases/download/release-$pkgver/SDL3-$pkgver.tar.gz"
@@ -67,6 +68,7 @@ sha256sums=(
     '6923796d90f42e033d8db1abab5db19b05fb88ef14046bb7f8e66892636fee3f'
     '4b55df04425bfb510cd0912471f2683c0e0e27dcc560704f2d293ef6874be1b9'
     'f1814a0e6e7364f9af3bb5b5346546f52c56c260b6636b2aeecdf8aafafb568b'
+    'd54881f2e08cb7a281464e84962cd7972ed9b0f4a8c1680c65b14522c32b0879'
     'b2768bd55f585aa2d4b21ed3ebdcd2fa3bb35a249cef86e327cb727e113ee120'
 )
 
@@ -106,6 +108,7 @@ check() {
         _XBOX_bootstrap \
         _XBOXAUDIO_bootstrap \
         _SDL_XBOX_JoystickDriver \
+        _SDL_XBOX_BT_JoystickDriver \
         _SDL_HIDAPI_JoystickDriver \
         _nxdk_RenderDriver; do
         if ! grep -q "^${symbol} " <<< "$symbols"; then

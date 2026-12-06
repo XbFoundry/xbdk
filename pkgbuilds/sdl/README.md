@@ -103,6 +103,18 @@ input and rumble again.
 
 ## Native wireless diagnostics
 
+SDL opens the Bluetooth Classic host when initializing Xbox controller
+input, including in applications that initialize gamepads without video.
+Pair with `bluetooth_gamepad`, then launch another SDL title with the same
+USB Bluetooth adapter. Supported Xbox Wireless Controller Classic input
+appears as a wireless SDL gamepad using the saved bond. Other Classic HID
+devices can be inspected as raw reports in the Bluetooth sample. Bluetooth
+LE gamepad input is still pending.
+
+Set `SDL_HINT_XBOX_BLUETOOTH_GAMEPADS` to `"0"` before SDL initializes USB
+when the application needs to control the USB radio itself. The `usb`
+sample uses this option for its HCI diagnostics.
+
 Open the `usb` sample to see the USB IDs and link speeds of attached devices.
 A compatible Bluetooth USB adapter reports its HCI version, then runs a
 Bluetooth Classic inquiry and a passive BLE scan as supported by the radio.
@@ -128,5 +140,4 @@ reports how many slot interfaces SDL opened, the result of its feature write,
 and the first packet length it received for each HID report ID. For example,
 `42` and `47` are gamepad states and `40` and `41` are desktop reports.
 
-Bluetooth HID pairing still needs a host driver.
 Controller audio, audio-driven haptics, and NFC still need implementations.
