@@ -1,0 +1,69 @@
+Subject: Retire OHCI transfer descriptors safely on disconnect
+
+--- a/src_core/ohci.c
++++ b/src_core/ohci.c
+@@ -606,7 +606,7 @@
+     if (utr->data_len > 64)             /* USB 1.1 interrupt transfer maximum packet size is 64 */
+         return USBH_ERR_INVALID_PARAM;
+ 
+-    td_new = alloc_ohci_TD(utr);        /* allocate a TD for dummy TD                     */
++    td_new = alloc_ohci_TD(NULL);       /* the dummy tail does not own a transfer */
+     if (td_new == NULL)
+         return USBH_ERR_MEMORY_OUT;
+ 
+@@ -629,7 +629,10 @@
+         bIsNewED = 1;
+         ed = alloc_ohci_ED();               /* allocate an Endpoint Descriptor            */
+         if (ed == NULL)
++        {
++            free_ohci_TD(td_new);
+             return USBH_ERR_MEMORY_OUT;
++        }
+         ed->Info = info;
+         ed->HeadP = 0;
+         ed->bInterval = ep->bInterval;
+@@ -1132,6 +1135,9 @@
+                     free_ohci_TD(td);
+                     td = dma_to_virt(td_next);
+ 
++                    if (utr == NULL)
++                        continue;
++
+                     utr->td_cnt--;
+                     if (utr->td_cnt == 0)
+                     {
+@@ -1163,16 +1169,6 @@
+ 
+     //USB_debug("ohci int_sts = 0x%x\n", int_sts);
+ 
+-    if ((_ohci->HcInterruptEnable & USBH_HcInterruptEnable_SF_Msk) &&
+-            (int_sts & USBH_HcInterruptStatus_SF_Msk))
+-    {
+-        int_sts &= ~USBH_HcInterruptStatus_SF_Msk;
+-
+-        _ohci->HcInterruptDisable = USBH_HcInterruptDisable_SF_Msk;
+-        remove_ed();
+-        _ohci->HcInterruptStatus = USBH_HcInterruptStatus_SF_Msk;
+-    }
+-
+     if (int_sts & USBH_HcInterruptStatus_WDH_Msk)
+     {
+         int_sts &= ~USBH_HcInterruptStatus_WDH_Msk;
+@@ -1205,6 +1201,17 @@
+             free_ohci_TD(td);
+             td = td_next;
+         }
++    }
++
++    /* Finished TDs can still refer to an endpoint pending removal. */
++    if ((_ohci->HcInterruptEnable & USBH_HcInterruptEnable_SF_Msk) &&
++            (int_sts & USBH_HcInterruptStatus_SF_Msk))
++    {
++        int_sts &= ~USBH_HcInterruptStatus_SF_Msk;
++
++        _ohci->HcInterruptDisable = USBH_HcInterruptDisable_SF_Msk;
++        remove_ed();
++        _ohci->HcInterruptStatus = USBH_HcInterruptStatus_SF_Msk;
+     }
+ 
+     if (int_sts & USBH_HcInterruptStatus_RHSC_Msk)

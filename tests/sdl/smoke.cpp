@@ -1,5 +1,6 @@
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL.h>
+#include <SDL3/SDL_hidapi.h>
 #include <SDL3/SDL_main.h>
 #include <SDL3/SDL_test_crc32.h>
 #include <SDL3/SDL_xbox.h>
@@ -159,6 +160,7 @@ TEST_F(SDL3Package, ReceivesAnEmulatedGamepadPressAndRelease)
 
     ASSERT_TRUE(SDL_InitSubSystem(SDL_INIT_GAMEPAD)) << SDL_GetError();
     EXPECT_EQ(initialize_count, 1);
+    ASSERT_GT(SDL_hid_device_change_count(), 0u) << SDL_GetError();
     const SDL_JoystickID id = wait_for_gamepad();
     ASSERT_NE(id, 0u) << "xemu did not expose a controller";
     EXPECT_GT(pump_count, 0);
@@ -166,6 +168,11 @@ TEST_F(SDL3Package, ReceivesAnEmulatedGamepadPressAndRelease)
         SDL_OpenGamepad(id), SDL_CloseGamepad);
     ASSERT_NE(gamepad, nullptr) << SDL_GetError();
     ASSERT_FALSE(SDL_GetGamepadButton(gamepad.get(), SDL_GAMEPAD_BUTTON_SOUTH));
+    std::unique_ptr<SDL_hid_device_info, decltype(&SDL_hid_free_enumeration)> hid(
+        SDL_hid_enumerate(SDL_GetGamepadVendor(gamepad.get()),
+                          SDL_GetGamepadProduct(gamepad.get())),
+        SDL_hid_free_enumeration);
+    EXPECT_EQ(hid, nullptr) << "The emulated XID controller belongs to the Xbox joystick driver";
 
     puts("NXDK_GAMEPAD_READY");
     std::fflush(stdout);
