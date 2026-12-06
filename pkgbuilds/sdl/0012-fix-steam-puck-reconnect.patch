@@ -1,0 +1,117 @@
+Subject: Fix Steam Puck slot reconnect and report its wireless connection
+
+--- a/src/joystick/hidapi/SDL_hidapi_steam_triton.c
++++ b/src/joystick/hidapi/SDL_hidapi_steam_triton.c
+@@ -42,6 +42,13 @@
+ 
+ // Steam Controller hardware safety timeout is around 50ms, so we resend rumble every 40ms
+ #define TRITON_RUMBLE_RESEND_INTERVAL_MS 40
++#define TRITON_LIZARD_REFRESH_INTERVAL_MS 3000
++
++enum
++{
++    TRITON_LIZARD_MOUSE_REPORT = 0x40,
++    TRITON_LIZARD_KEYBOARD_REPORT = 0x41,
++};
+ 
+ enum
+ {
+@@ -393,12 +400,15 @@ static bool HIDAPI_DriverSteamTriton_SetControllerConnected(SDL_HIDAPI_Device *d
+         if (connected) {
+             SDL_JoystickID joystickID;
+             if (!HIDAPI_JoystickConnected(device, &joystickID)) {
++                ctx->connected = false;
+                 return false;
+             }
+         } else {
+             if (device->num_joysticks > 0) {
+                 HIDAPI_JoystickDisconnected(device, device->joysticks[0]);
+             }
++            // A receiver slot can reconnect to a different controller. Drop all per-controller state.
++            SDL_zero(*ctx);
+         }
+     }
+     return true;
+@@ -450,7 +460,7 @@ static bool HIDAPI_DriverSteamTriton_IsSupportedDevice(
+     int interface_protocol)
+ {
+ 
+-    if (IsProteusDongle(product_id)) {
++    if (vendor_id == USB_VENDOR_VALVE && IsProteusDongle(product_id)) {
+         if (interface_number >= 2 && interface_number <= 5) {
+             // The set of controller interfaces for Proteus & Nereid...currently
+             return true;
+@@ -504,7 +514,7 @@ static bool HIDAPI_DriverSteamTriton_UpdateDevice(SDL_HIDAPI_Device *device)
+ 
+     if (ctx->connected && joystick) {
+         Uint64 now = SDL_GetTicks();
+-        if (!ctx->last_lizard_update || (now - ctx->last_lizard_update) >= 3000) {
++        if (!ctx->last_lizard_update || (now - ctx->last_lizard_update) >= TRITON_LIZARD_REFRESH_INTERVAL_MS) {
+             DisableSteamTritonLizardMode(device->dev);
+             ctx->last_lizard_update = now;
+         }
+@@ -534,27 +544,44 @@ static bool HIDAPI_DriverSteamTriton_UpdateDevice(SDL_HIDAPI_Device *device)
+ #endif
+ 
+         switch (data[0]) {
++        case TRITON_LIZARD_MOUSE_REPORT:
++        case TRITON_LIZARD_KEYBOARD_REPORT:
++            if (!ctx->connected && IsProteusDongle(device->product_id) && r > 1) {
++                // A previously paired controller can send desktop reports before we see its link status.
++                Uint64 now = SDL_GetTicks();
++                if (!ctx->last_lizard_update || (now - ctx->last_lizard_update) >= TRITON_LIZARD_REFRESH_INTERVAL_MS) {
++                    DisableSteamTritonLizardMode(device->dev);
++                    ctx->last_lizard_update = now;
++                }
++            }
++            break;
+         case ID_TRITON_CONTROLLER_STATE:
+         case ID_TRITON_CONTROLLER_STATE_BLE:
++            if (r < (1 + sizeof(TritonMTUNoQuat_t))) {
++                break;
++            }
+             if (!joystick) {
+                 HIDAPI_DriverSteamTriton_SetControllerConnected(device, true);
+                 if (device->num_joysticks > 0) {
+                     joystick = SDL_GetJoystickFromID(device->joysticks[0]);
+                 }
+             }
+-            if (joystick && r >= (1 + sizeof(TritonMTUNoQuat_t))) {
++            if (joystick) {
+                 TritonMTUNoQuat_t *pTritonReport = (TritonMTUNoQuat_t *)&data[1];
+                 HIDAPI_DriverSteamTriton_HandleState(device, joystick, pTritonReport);
+             }
+             break;
+         case ID_TRITON_CONTROLLER_STATE_TIMESTAMP:
++            if (r < (1 + sizeof(TritonMTUNoQuat32TS_t))) {
++                break;
++            }
+             if (!joystick) {
+                 HIDAPI_DriverSteamTriton_SetControllerConnected(device, true);
+                 if (device->num_joysticks > 0) {
+                     joystick = SDL_GetJoystickFromID(device->joysticks[0]);
+                 }
+             }
+-            if (joystick && r >= (1 + sizeof(TritonMTUNoQuat32TS_t))) {
++            if (joystick) {
+                 TritonMTUNoQuat32TS_t *pTritonReport = (TritonMTUNoQuat32TS_t *)&data[1];
+                 HIDAPI_DriverSteamTriton_HandleState_Timestamp(device, joystick, pTritonReport);
+             }
+@@ -570,6 +597,7 @@ static bool HIDAPI_DriverSteamTriton_UpdateDevice(SDL_HIDAPI_Device *device)
+             if (r >= (1 + sizeof(TritonWirelessStatus_t))) {
+                 TritonWirelessStatus_t *pTritonWirelessStatus = (TritonWirelessStatus_t *)&data[1];
+                 HIDAPI_DriverSteamTriton_HandleWirelessStatus(device, pTritonWirelessStatus);
++                joystick = device->num_joysticks > 0 ? SDL_GetJoystickFromID(device->joysticks[0]) : NULL;
+             }
+             break;
+         default:
+@@ -588,6 +616,9 @@ static bool HIDAPI_DriverSteamTriton_OpenJoystick(SDL_HIDAPI_Device *device, SDL
+     joystick->nbuttons = SDL_GAMEPAD_NUM_TRITON_BUTTONS;
+     joystick->naxes = SDL_GAMEPAD_AXIS_COUNT;
+     joystick->nhats = 1;
++    if (IsProteusDongle(device->product_id)) {
++        joystick->connection_state = SDL_JOYSTICK_CONNECTION_WIRELESS;
++    }
+ 
+     SDL_PrivateJoystickAddSensor(joystick, SDL_SENSOR_GYRO, update_rate_in_hz);
+     SDL_PrivateJoystickAddSensor(joystick, SDL_SENSOR_ACCEL, update_rate_in_hz);

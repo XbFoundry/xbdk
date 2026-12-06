@@ -2,7 +2,7 @@
 
 pkgname=libusbohci
 pkgver=0.r24.6a0c5fe
-pkgrel=3
+pkgrel=4
 pkgdesc='USB host library with the Xbox OHCI and XID integration'
 arch=('xbox')
 url='https://github.com/XboxDev/libusbohci'
@@ -41,7 +41,7 @@ source=(
 )
 sha256sums=(
     '2f1703c9367a032bc1c6ef7ab1792cf3eaac83e699b45906e9aab31fd6a5b791'
-    'af7316850edcf3c244e87e55010af0ccde2a912fe43d31ab2fbb629a4fc4e7a9'
+    '4f076be860dac42bfb1ce8d6d433dbdeba65b5879692abc5705358f3c8d47458'
     'fb5651daa92f82109e91f4d1a05af657aa75cdbf0e761651e783fbf5dd78ad99'
     'bad0119033bc4f5f731803b95e66bbf1efa0a5db0a83927827a700f64e6d6ecf'
     '6cf108ec22eb8dc690517fb8df74cfaca3a6a27aa6f6a178cb3152ce86fb3eb7'
@@ -68,7 +68,7 @@ check() {
     )
 
     llvm-nm --defined-only --extern-only --format=posix "$srcdir/nxdk_usb.lib" > core-symbols.txt
-    for symbol in _usbh_core_init _usbh_core_deinit _usbh_pooling_hubs _usbh_xid_init; do
+    for symbol in _usbh_core_init _usbh_core_deinit _usbh_pooling_hubs _usbh_xid_init _xbox_hci_register _xbox_hci_read_acl; do
         if ! grep -q "^$symbol " core-symbols.txt; then
             printf 'USB core archive is missing %s\n' "$symbol" >&2
             return 1
@@ -93,7 +93,7 @@ package() {
 
     install -Dm644 "$srcdir/nxdk_usb.lib" "$prefix/lib/nxdk_usb.lib"
     install -Dm644 -t "$prefix/include/usb/libusbohci/inc" "$usb_dir"/inc/*.h
-    install -Dm644 -t "$prefix/include/usb/libusbohci_xbox" "$xbox_usb"/{usbh_config_xbox,xid_driver}.h
+    install -Dm644 -t "$prefix/include/usb/libusbohci_xbox" "$xbox_usb"/{bthci,usb_xfer,usbh_config_xbox,xid_driver}.h
     install -Dm644 "$usb_dir/LICENSE.txt" "$licenses/LICENSE.txt"
     install -Dm644 "$usb_dir/DISCLAIMER.md" "$licenses/DISCLAIMER.md"
     install -Dm644 "$srcdir/LICENSE.xid" "$licenses/LICENSE.xid"

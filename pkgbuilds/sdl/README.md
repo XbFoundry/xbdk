@@ -85,5 +85,39 @@ DualSense effects clear after three seconds or when you switch controllers or
 return to the launcher. Check reconnect, mixed original and modern pads, and
 unplugging during output on physical hardware.
 
-Bluetooth, the Xbox One/Series Wireless Adapter, controller audio and
-audio-driven haptics, and NFC need separate implementations.
+## Wireless USB receivers
+
+- **Xbox 360 Wireless Gaming Receiver for Windows.** Connect the receiver and
+  press its connect button, then press the connect button on the Xbox 360
+  controller. The official receiver uses USB VID/PID `045e:0719`.
+- **Steam Controller Puck.** Use the factory-paired Puck, or pair the controller
+  to it in Steam before moving the Puck to the Xbox. The controller's white LED
+  indicates Puck mode. With the controller off, hold **Steam + A + R1** for the
+  right Puck slot or **Steam + A + L1** for the left slot.
+
+The `sdl_gamecontroller` sample displays **Wireless** for controllers on these
+receivers. To check reconnect, start once with the controller already powered
+on and once with it powered off. Turn the controller off and back on while the
+receiver stays plugged in, then unplug and reconnect the receiver and verify
+input and rumble again.
+
+## Native wireless diagnostics
+
+Open the `usb` sample to see the USB IDs and link speeds of attached devices.
+A compatible Bluetooth USB adapter reports its HCI version, then runs a
+Bluetooth Classic inquiry and a passive BLE scan as supported by the radio.
+Put the controller in pairing mode before plugging in the adapter to include
+it in the scan. The counts describe nearby Bluetooth responses and
+advertisements. Pairing is a separate step.
+
+For the slim Xbox One/Series Wireless Adapter (`045e:02fe`), extract
+`FW_ACC_00U.bin` from the [Microsoft driver CAB](https://catalog.s.download.windowsupdate.com/c/msdownload/update/driver/drvs/2017/07/1cd6a87c-623f-4407-a52d-c31be49e925c_e19f60808bdcbfbd3c3df6be3e71ffc52e43261e.cab)
+and place it at `D:\xone_dongle_02fe.bin` on the title's drive. Unplug and
+reconnect the adapter, then check for a full-speed connection and
+`Xbox Wireless firmware started`. The sample uploads firmware into adapter
+RAM. The larger `045e:02e6` adapter uses a different firmware and needs its own
+test.
+
+Bluetooth HID pairing and Xbox Wireless radio pairing and GIP input still
+need host drivers. Controller audio, audio-driven haptics, and NFC also need
+separate implementations.
