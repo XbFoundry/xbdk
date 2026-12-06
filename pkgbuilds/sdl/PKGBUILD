@@ -2,7 +2,7 @@
 
 pkgname=sdl
 pkgver=3.4.20
-pkgrel=7
+pkgrel=8
 pkgdesc='Cross-platform multimedia library for graphics, audio, and input'
 arch=('xbox')
 url='https://github.com/libsdl-org/SDL'
@@ -43,6 +43,7 @@ _patches=(
     '0010-enable-xbox-usb-hidapi.patch'
     '0011-backport-steam-triton-haptics.patch'
     '0012-report-initial-joystick-state.patch'
+    '0013-fix-steam-puck-reconnect.patch'
 )
 source=(
     "https://github.com/libsdl-org/SDL/releases/download/release-$pkgver/SDL3-$pkgver.tar.gz"
@@ -65,6 +66,7 @@ sha256sums=(
     '6beb851d15366e78b14cde2d450f38af42b989e5cc52de483c851841b071025d'
     '6923796d90f42e033d8db1abab5db19b05fb88ef14046bb7f8e66892636fee3f'
     '4b55df04425bfb510cd0912471f2683c0e0e27dcc560704f2d293ef6874be1b9'
+    'f95776fae80161b66ae316f8009854487ac9576f74c1462e0b70bd1dd216df4e'
     'f238c4f73e7e2d454630629443a883e3d37a6afe339306d3aece46810c44e701'
 )
 

@@ -210,11 +210,18 @@ static void show_gamepad(SDL_Gamepad *pad, const unsigned clicks[2], bool trigge
     bool triton = is_triton(pad);
     int battery;
     SDL_GetGamepadPowerInfo(pad, &battery);
+    SDL_JoystickConnectionState connection = SDL_GetGamepadConnectionState(pad);
+    const char *transport = "";
+    if (connection == SDL_JOYSTICK_CONNECTION_WIRELESS) {
+        transport = "Wireless";
+    } else if (connection == SDL_JOYSTICK_CONNECTION_WIRED) {
+        transport = "Wired";
+    }
     pb_printat(2, TEXT_LEFT, "%.*s", TEXT_WIDTH, SDL_GetGamepadName(pad));
-    pb_printat(3, TEXT_LEFT, "USB %04x:%04x  ID %u",
-               SDL_GetGamepadVendor(pad), SDL_GetGamepadProduct(pad), (unsigned)SDL_GetGamepadID(pad));
+    pb_printat(3, TEXT_LEFT, "%04x:%04x  ID %u  %s",
+               SDL_GetGamepadVendor(pad), SDL_GetGamepadProduct(pad), (unsigned)SDL_GetGamepadID(pad), transport);
     if (battery >= 0) {
-        pb_printat(3, TEXT_LEFT + 30, "Battery %d%%", battery);
+        pb_printat(3, TEXT_LEFT + 35, "Battery %d%%", battery);
     }
     pb_printat(4, TEXT_LEFT, "Sticks: L(%6d,%6d) R(%6d,%6d)",
                SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX),

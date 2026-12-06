@@ -7,15 +7,31 @@
 #endif
 #include <usbh_lib.h>
 
+void usbBluetoothInit(void);
+void usbBluetoothPump(void);
+void usbWirelessInit(void);
+void usbWirelessPump(void);
+
 /*
  * This demo will initialise the usb stack, detect events on the usb ports
  * and print the device PID and VID.
 */
 void device_connection_callback(UDEV_T *udev, int status)
 {
-    debugPrint("Device connected on USB hub port %u (VID: %04x PID: %04x)\n", udev->port_num,
-               udev->descriptor.idVendor,
-               udev->descriptor.idProduct);
+    const char *speed = "unknown";
+    switch (udev->speed) {
+    case SPEED_LOW:
+        speed = "low";
+        break;
+    case SPEED_FULL:
+        speed = "full";
+        break;
+    case SPEED_HIGH:
+        speed = "high";
+        break;
+    }
+    debugPrint("USB port %u: %04x:%04x connected (%s speed)\n", udev->port_num,
+               udev->descriptor.idVendor, udev->descriptor.idProduct, speed);
 }
 
 void device_disconnect_callback(UDEV_T *udev, int status)
@@ -28,6 +44,14 @@ void device_disconnect_callback(UDEV_T *udev, int status)
 static void install_usb_callbacks(void)
 {
     usbh_install_conn_callback(&device_connection_callback, &device_disconnect_callback);
+    usbBluetoothInit();
+    usbWirelessInit();
+}
+
+static void pump_usb_tests(void)
+{
+    usbBluetoothPump();
+    usbWirelessPump();
 }
 
 int main(void)
@@ -36,7 +60,16 @@ int main(void)
 
 #ifdef XBDK_SAMPLE_BUNDLE
     // SDL starts and polls the USB core when gamepad support is active.
-    SDL_SetXboxUSBInputCallbacks(install_usb_callbacks, NULL);
+    SDL_SetXboxUSBInputCallbacks(install_usb_callbacks, pump_usb_tests);
+    SDL_SetMainReady();
+    if (!SDL_Init(SDL_INIT_GAMEPAD | SDL_INIT_VIDEO)) {
+        debugPrint("SDL init failed: %s\n", SDL_GetError());
+        sampleQuitDelay(3000);
+        sampleReturnToLauncher();
+        return 1;
+    }
+    SDL_SetGamepadEventsEnabled(false);
+    SDL_SetJoystickEventsEnabled(false);
 #else
     usbh_core_init();
     install_usb_callbacks();
@@ -45,9 +78,12 @@ int main(void)
 
     while (1) {
 #ifdef XBDK_SAMPLE_BUNDLE
+        SDL_PumpEvents();
         sampleQuitDelay(16);
 #else
         usbh_pooling_hubs();
+        pump_usb_tests();
+        Sleep(1);
 #endif
     }
 
