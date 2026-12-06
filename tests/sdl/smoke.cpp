@@ -39,6 +39,21 @@ SDL_JoystickID wait_for_gamepad()
     return 0;
 }
 
+bool wait_for_gamepad_update(SDL_JoystickID id)
+{
+    const Uint64 deadline = SDL_GetTicks() + 3000;
+    do {
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            if (event.type == SDL_EVENT_GAMEPAD_UPDATE_COMPLETE && event.gdevice.which == id) {
+                return true;
+            }
+        }
+        SDL_Delay(10);
+    } while (SDL_GetTicks() < deadline);
+    return false;
+}
+
 bool wait_for_button(SDL_Gamepad *gamepad, SDL_EventType type, bool down)
 {
     const SDL_JoystickID id = SDL_GetGamepadID(gamepad);
@@ -173,6 +188,9 @@ TEST_F(SDL3Package, ReceivesAnEmulatedGamepadPressAndRelease)
                           SDL_GetGamepadProduct(gamepad.get())),
         SDL_hid_free_enumeration);
     EXPECT_EQ(hid, nullptr) << "The emulated XID controller belongs to the Xbox joystick driver";
+
+    ASSERT_TRUE(wait_for_gamepad_update(id)) << "SDL did not report the initial neutral input";
+    EXPECT_FALSE(SDL_GetGamepadButton(gamepad.get(), SDL_GAMEPAD_BUTTON_SOUTH));
 
     puts("NXDK_GAMEPAD_READY");
     std::fflush(stdout);

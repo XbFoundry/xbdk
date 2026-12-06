@@ -1,0 +1,31 @@
+Subject: Report the first Xbox joystick axis sample as an input update
+
+--- a/src/joystick/SDL_sysjoystick.h
++++ b/src/joystick/SDL_sysjoystick.h
+@@ -134,6 +134,9 @@
+     float sensor_transform[3][3] _guarded;
+ 
+     Uint64 update_complete _guarded;
++#ifdef SDL_PLATFORM_NXDK
++    bool reported_initial_axis _guarded;
++#endif
+ 
+     struct SDL_JoystickDriver *driver _guarded;
+ 
+--- a/src/joystick/SDL_joystick.c
++++ b/src/joystick/SDL_joystick.c
+@@ -2513,6 +2513,14 @@
+         return;
+     }
+ 
++#ifdef SDL_PLATFORM_NXDK
++    // Report the first input sample even if it matches the initial axis values.
++    if (!joystick->reported_initial_axis) {
++        joystick->reported_initial_axis = true;
++        joystick->update_complete = timestamp;
++    }
++#endif
++
+     info = &joystick->axes[axis];
+     if (!info->has_initial_value ||
+         (!info->has_second_value && (info->initial_value <= -32767 || info->initial_value == 32767) && SDL_abs(value) < (SDL_JOYSTICK_AXIS_MAX / 4))) {

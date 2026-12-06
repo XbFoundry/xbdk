@@ -53,6 +53,9 @@ Use the D-pad to select a sample and **A** to open it. Press **Start + Back
 launcher. With xemu's default keyboard mapping, use **Enter + Backspace + W +
 O + 1 + 2**. [xemu controls](https://xemu.app/docs/controller/)
 
+To reboot the Xbox from the launcher, press the same shortcut again after
+releasing it, or select **Restart console** at the end of the menu and press **A**.
+
 To try samples from a pull request, download the bundle from **Artifacts** in
 the corresponding [CI run](https://github.com/XbFoundry/xbdk/actions/workflows/ci.yml).
 
