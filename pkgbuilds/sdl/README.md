@@ -62,14 +62,23 @@ and right trigger clicks as raw joystick buttons 22 and 23 on SDL 3.4.20.
 Stick touch remains on `MISC3` (left) and `MISC4` (right), and grip touch
 remains on `MISC5` (left) and `MISC6` (right).
 
-The [gamepad sample](../../samples/sdl_gamecontroller/) displays button, stick,
-motion, and touchpad readings. Start selects a controller. The south button
-tests body rumble, east tests impulse trigger rumble, and west tests LEDs.
-The north button briefly enables resistance on DualSense triggers or sends a
-trackpad pulse to Triton. In the sample bundle, the shared quit chord returns
-to the launcher and clears any active adaptive trigger effect. Check
-reconnect, mixed original and modern pads, and unplugging during rumble or
-other output on physical hardware.
+In the sample menu, open [`sdl_gamecontroller`](../../samples/sdl_gamecontroller/)
+and press Start on the controller you want to inspect. Turn the controller to
+check gyro axes, tilt it to check the accelerometer, and swipe the touchpads
+to move the contact markers. The left and right Triton trigger-click counts
+increase on each digital click and reset when you select another controller.
+
+| Button | Output test |
+| ------ | ----------- |
+| South (A on Xbox, Cross on DualSense) | Body rumble |
+| East (B on Xbox, Circle on DualSense) | Xbox impulse trigger rumble or DualSense adaptive trigger vibration while pulled |
+| West (X on Xbox, Square on DualSense) | Cycle light bar color, toggle the Switch Pro Home LED, or change player LEDs |
+| Back + West | Change player LEDs on controllers with both types of LED |
+| North (Y on Xbox, Triangle on DualSense) | DualSense adaptive trigger resistance or Triton left trackpad pulse |
+
+DualSense effects clear after three seconds or when you switch controllers or
+return to the launcher. Check reconnect, mixed original and modern pads, and
+unplugging during output on physical hardware.
 
 Bluetooth, the Xbox One/Series Wireless Adapter, controller audio and
 audio-driven haptics, and NFC need separate implementations.
