@@ -1,2 +1,2 @@
 * text=auto eol=lf
-*.patch whitespace=-trailing-space
+*.patch whitespace=-trailing-space,-space-before-tab

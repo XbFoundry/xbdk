@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT
 #include <hal/debug.h>
+#include <nxdk/storage.h>
 #include <stdbool.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -28,7 +29,6 @@ enum {
     MT76_CHUNK = 1024, // Bound the contiguous OHCI allocation on the original Xbox.
     MT76_TIMEOUT_MS = 1000,
 };
-static const char firmware_path[] = "D:\\xone_dongle_02fe.bin";
 
 typedef struct AdapterProbe {
     struct AdapterProbe *next;
@@ -225,9 +225,10 @@ static void check_adapter(const AdapterProbe *adapter)
         return;
     }
 
-    FILE *file = fopen(firmware_path, "rb");
+    FILE *file = nxOpenXboxWirelessFirmware();
     if (!file) {
-        debugPrint("Xbox Wireless: place xone_dongle_02fe.bin at D:\\\n");
+        debugPrint("Xbox Wireless: " NXDK_XBOX_WIRELESS_FIRMWARE " missing\n");
+        debugPrint("Search paths: E:\\xbdk\\drivers and D:\\\n");
         return;
     }
     uint8_t header[MT76_FIRMWARE_HEADER];

@@ -112,11 +112,15 @@ advertisements. Pairing is a separate step.
 
 For the slim Xbox One/Series Wireless Adapter (`045e:02fe`), extract
 `FW_ACC_00U.bin` from the [Microsoft driver CAB](https://catalog.s.download.windowsupdate.com/c/msdownload/update/driver/drvs/2017/07/1cd6a87c-623f-4407-a52d-c31be49e925c_e19f60808bdcbfbd3c3df6be3e71ffc52e43261e.cab)
-and place it at `D:\xone_dongle_02fe.bin` on the title's drive. Unplug and
-reconnect the adapter, then check for a full-speed connection and
+and place it in `E:\xbdk\drivers` or on the title's `D:\` drive. The
+`xbox_wireless` sample can also download and install this file on the Xbox.
+Unplug and reconnect the adapter, then check for a full-speed connection and
 `Xbox Wireless firmware started`. The sample uploads firmware into adapter
 RAM. The larger `045e:02e6` adapter uses a different firmware and needs its own
 test.
+
+For radio pairing and GIP input over the slim adapter, build the separate
+[`xbox_wireless` sample](../xbox-wireless/README.md#test-on-an-original-xbox).
 
 The bundled `usb` sample also probes Steam Puck HID slots. Open it, connect the
 Puck, then power on the paired controller and press a button. The screen
@@ -124,6 +128,5 @@ reports how many slot interfaces SDL opened, the result of its feature write,
 and the first packet length it received for each HID report ID. For example,
 `42` and `47` are gamepad states and `40` and `41` are desktop reports.
 
-Bluetooth HID pairing and Xbox Wireless radio pairing and GIP input still
-need host drivers. Controller audio, audio-driven haptics, and NFC also need
-separate implementations.
+Bluetooth HID pairing still needs a host driver.
+Controller audio, audio-driven haptics, and NFC still need implementations.

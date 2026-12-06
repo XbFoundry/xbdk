@@ -1,0 +1,183 @@
+Subject: Keep Xbox Wireless pairing active until the controller associates
+
+--- a/core/dongle.h
++++ b/core/dongle.h
+@@ -10,6 +10,7 @@
+ #define XA_DONGLE_MAX_CLIENTS 16
+ #define XA_DONGLE_PAIRING_TIMEOUT_MS 60000
+ #define XA_DONGLE_PAIR_SCAN_INTERVAL_MS 2000
++#define XA_DONGLE_ASSOCIATION_TIMEOUT_MS 5000
+ 
+ /* IN endpoints and the buffer size each needs */
+ #define XA_DONGLE_LEN_CMD_PKT 0x0654
+@@ -48,6 +49,9 @@
+ 	bool no_scan; /* testing: stay on the starting channel while pairing */
+ 	bool no_led;  /* testing: never send the LED command */
+ 	u64 pairing_until;
++	u64 association_until;
++	u8 pairing_address[ETH_ALEN];
++	u32 pair_requests, pair_replies, association_requests;
+ 	u64 last_wlan_rx;
+ 	u64 next_scan;
+ 	u8 scan_idx;
+--- a/core/dongle.c
++++ b/core/dongle.c
+@@ -22,20 +22,24 @@
+ {
+ 	int err;
+ 
+-	if (dongle->pairing == enable)
++	if (dongle->pairing == enable) {
++		/* The adapter button renews an open pairing window. */
++		if (enable)
++			dongle->pairing_until = xa_now_ms() + XA_DONGLE_PAIRING_TIMEOUT_MS;
+ 		return 0;
++	}
+ 
+ 	err = xa_mt_set_pairing(&dongle->mt, enable);
+ 	if (err)
+ 		return err;
+ 
++	xa_log("dongle: pairing %s\n", enable ? "on" : "off");
++	dongle->pairing = enable;
++	dongle->association_until = 0;
+ 	err = set_led(dongle, enable ? XA_MT_LED_BLINK :
+ 			      dongle->client_count ? XA_MT_LED_ON : XA_MT_LED_OFF);
+ 	if (err)
+-		return err;
+-
+-	xa_log("dongle: pairing %s\n", enable ? "on" : "off");
+-	dongle->pairing = enable;
++		xa_log("Pairing LED command failed (%d)\n", err);
+ 
+ 	if (enable) {
+ 		u64 now = xa_now_ms();
+@@ -55,20 +59,28 @@
+ static void pairing_scan(struct xa_dongle *dongle, u64 now)
+ {
+ 	struct xa_mt_channel *chan;
++	struct xa_mt_channel tune;
++	int err;
+ 
+ 	dongle->next_scan = now + XA_DONGLE_PAIR_SCAN_INTERVAL_MS;
+ 
+-	/* keep the channel while a client is connected or recently heard from */
+-	if (dongle->client_count ||
++	if (dongle->client_count || now < dongle->association_until ||
+ 	    now < dongle->last_wlan_rx + XA_DONGLE_PAIR_SCAN_INTERVAL_MS)
+ 		return;
+ 
+ 	dongle->scan_idx = (dongle->scan_idx + 1) % XA_MT_NUM_CHANNELS;
+ 	chan = &dongle->mt.channels[dongle->scan_idx];
+-	if (!xa_mt_switch_channel(&dongle->mt, chan))
++	tune = *chan;
++	/* Use the operating mode that transmits beacons and pairing replies. */
++	tune.scan = false;
++	err = xa_mt_switch_channel(&dongle->mt, &tune);
++	if (!err) {
+ 		dongle->mt.channel = chan;
+-	if (xa_debug)
+-		xa_log("dongle: pairing scan on channel %u\n", chan->index);
++		/* The pairing beacon includes the operating channel. */
++		err = xa_mt_set_pairing(&dongle->mt, true);
++	}
++	if (err)
++		xa_log("Pairing channel %u setup failed (%d)\n", chan->index, err);
+ 	dongle->last_wlan_rx = now;
+ }
+ 
+@@ -99,6 +111,11 @@
+ 		return;
+ 	}
+ 
++	if (dongle->association_until && now >= dongle->association_until) {
++		dongle->association_until = 0;
++		xa_log("Association timed out. Pairing remains open.\n");
++	}
++
+ 	if (now >= dongle->next_scan && !dongle->no_scan)
+ 		pairing_scan(dongle, now);
+ }
+@@ -211,17 +228,29 @@
+ 	return err;
+ }
+ 
+-static int pair_client(struct xa_dongle *dongle, const u8 *addr)
+-{
++static void pair_client(struct xa_dongle *dongle, const u8 *addr)
++{
++	const u64 now = xa_now_ms();
+ 	int err;
+ 
+-	xa_log("dongle: pairing request from %02x:%02x:%02x:%02x:%02x:%02x\n", addr[0],
+-	       addr[1], addr[2], addr[3], addr[4], addr[5]);
++	if (!ether_addr_is_valid(addr))
++		return;
++	dongle->pair_requests++;
++	if (!dongle->pairing)
++		return;
++	if (now < dongle->association_until && memcmp(dongle->pairing_address, addr, ETH_ALEN))
++		return;
++
++	memcpy(dongle->pairing_address, addr, ETH_ALEN);
++	dongle->last_wlan_rx = now;
++	dongle->association_until = now + XA_DONGLE_ASSOCIATION_TIMEOUT_MS;
+ 	err = xa_mt_pair_client(&dongle->mt, addr);
+ 	if (err)
+-		return err;
+-
+-	return xa_dongle_set_pairing(dongle, false);
++		xa_log("Pair reply USB transfer failed (%d)\n", err);
++	else {
++		dongle->pair_replies++;
++		xa_log("Pair reply sent. Waiting for association.\n");
++	}
+ }
+ 
+ static int enable_client_encryption(struct xa_dongle *dongle, u8 wcid)
+@@ -339,15 +368,29 @@
+ 				dongle->ops->client_data(dongle->clients[wcid - 1], body, body_len);
+ 		}
+ 		break;
+-	case IEEE80211_FTYPE_MGMT | IEEE80211_STYPE_ASSOC_REQ:
+-		/* the channel scan can produce associations from invalid addresses; and
+-		 * never take a client while the received data is known to be corrupt */
+-		if (!ether_addr_is_valid(frame + 10) || dongle->rx_corrupt)
++	case IEEE80211_FTYPE_MGMT | IEEE80211_STYPE_ASSOC_REQ: {
++		const u8 *sender = frame + 10;
++		const u64 now = xa_now_ms();
++		int err;
++
++		if (!ether_addr_is_valid(sender) || dongle->rx_corrupt)
+ 			break;
++		dongle->association_requests++;
+ 		if (dongle->pairing)
+-			dongle->last_wlan_rx = xa_now_ms();
+-		add_client(dongle, frame + 10);
+-		break;
++			dongle->last_wlan_rx = now;
++		err = add_client(dongle, sender);
++		if (err) {
++			xa_log("Controller association failed (%d)\n", err);
++		} else if (dongle->pairing && now < dongle->association_until &&
++		           !memcmp(sender, dongle->pairing_address, ETH_ALEN)) {
++			err = xa_dongle_set_pairing(dongle, false);
++			if (err)
++				xa_log("Associated, closing pairing failed (%d)\n", err);
++			else
++				xa_log("Controller associated. Starting GIP.\n");
++		}
++		break;
++	}
+ 	case IEEE80211_FTYPE_MGMT | IEEE80211_STYPE_DISASSOC:
+ 		remove_client(dongle, wcid);
+ 		break;
+@@ -355,8 +398,6 @@
+ 		if (body_len < 2 || body[0] != XA_MT_WLAN_RESERVED)
+ 			break;
+ 		if (body[1] == XA_MT_CLIENT_PAIR_REQ) {
+-			if (dongle->pairing)
+-				dongle->last_wlan_rx = xa_now_ms();
+ 			pair_client(dongle, frame + 10);
+ 		} else if (body[1] == XA_MT_CLIENT_ENABLE_ENCRYPTION) {
+ 			enable_client_encryption(dongle, wcid);

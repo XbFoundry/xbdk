@@ -67,8 +67,11 @@ fi
 found_samples=false
 for directory in samples/*; do
     [ -f "$directory/Makefile" ] || continue
-    found_samples=true
     name=${directory##*/}
+    if [ "$name" = xbox_wireless ] && [ "${XBDK_BUILD_XBOX_WIRELESS:-0}" != 1 ]; then
+        continue
+    fi
+    found_samples=true
     begin_group "Building sample $name"
     if [ "$mode" != bundle ]; then
         make -C "$directory" -j "$jobs"
@@ -89,6 +92,10 @@ fi
 
 begin_group 'Building the sample launcher and archives'
 cp pkgbuilds/ttf-vegur/LICENSE "$work/image/samples/sdl_ttf/vegur-license.txt"
+if [ "${XBDK_BUILD_XBOX_WIRELESS:-0}" = 1 ]; then
+    cp "${XBOX_PACKAGE_PREFIX:?Set the installed package prefix}/share/licenses/xbox-wireless/"*.txt \
+        "$work/image/samples/xbox_wireless/"
+fi
 cp samples/launcher.c "$work/launcher.c"
 (
     cd "$work"
