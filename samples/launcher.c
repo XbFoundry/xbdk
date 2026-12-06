@@ -5,7 +5,7 @@
 #include <hal/debug.h>
 #include <hal/video.h>
 #include <hal/xbox.h>
-#include <nxdk/quit.h>
+#include <nxdk/quit_sdl.h>
 
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL.h>
@@ -32,7 +32,7 @@ static void draw_menu(int selected, const char *error)
     debugMoveCursor(40, 65);
     debugPrint("D-pad: Move    A: Select");
     debugMoveCursor(40, 82);
-    debugPrint("Start + Back + LT + RT + White + Black: Return from a sample");
+    debugPrint("Start + Back + LT + RT + White + Black: Restart console");
 
     int first = selected / ITEMS_PER_PAGE * ITEMS_PER_PAGE;
     for (int row = 0; row < ITEMS_PER_PAGE && first + row < MENU_ITEM_COUNT; ++row) {
@@ -45,6 +45,30 @@ static void draw_menu(int selected, const char *error)
         debugMoveCursor(40, 410);
         debugPrint("%s", error);
     }
+}
+
+static void restart_console(int selected)
+{
+    nxQuit(NX_QUIT_REBOOT, NULL);
+    draw_menu(selected, "Console could not be restarted.");
+}
+
+static bool restart_chord_pressed(SDL_JoystickID id)
+{
+    SDL_Gamepad *gamepad = SDL_GetGamepadFromID(id);
+    if (!gamepad) {
+        return false;
+    }
+
+    const char *property = "xbdk.launcher.restart_chord_pressed";
+    SDL_PropertiesID properties = SDL_GetGamepadProperties(gamepad);
+    bool pressed = nxSdlQuitChordPressed(gamepad, 0);
+    // Require an update with the chord released before accepting it on this controller.
+    bool was_pressed = SDL_GetBooleanProperty(properties, property, true);
+    if (pressed != was_pressed) {
+        SDL_SetBooleanProperty(properties, property, pressed);
+    }
+    return pressed && !was_pressed;
 }
 
 int main(void)
@@ -75,6 +99,11 @@ int main(void)
                 }
                 break;
             }
+            case SDL_EVENT_GAMEPAD_UPDATE_COMPLETE:
+                if (restart_chord_pressed(event.gdevice.which)) {
+                    restart_console(selected);
+                }
+                break;
             case SDL_EVENT_GAMEPAD_BUTTON_DOWN:
                 switch (event.gbutton.button) {
                 case SDL_GAMEPAD_BUTTON_DPAD_UP:
@@ -91,8 +120,7 @@ int main(void)
                         XLaunchXBE(path);
                         draw_menu(selected, "Sample could not be launched.");
                     } else {
-                        nxQuit(NX_QUIT_REBOOT, NULL);
-                        draw_menu(selected, "Console could not be restarted.");
+                        restart_console(selected);
                     }
                     break;
                 }
