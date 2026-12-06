@@ -24,6 +24,31 @@ static bool is_triton(SDL_Gamepad *pad)
     return SDL_GetGamepadVendor(pad) == 0x28de && product >= 0x1302 && product <= 0x1305;
 }
 
+static bool trigger_crossed(Sint16 value, bool *held)
+{
+    // Fire at about 90% travel and re-arm below 80% to avoid chatter.
+    if (value <= 26214) {
+        *held = false;
+    } else if (value >= 29490 && !*held) {
+        *held = true;
+        return true;
+    }
+    return false;
+}
+
+static void pulse_triton_triggers(SDL_Gamepad *pad, bool held[2], char *result, size_t size)
+{
+    bool left = trigger_crossed(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER), &held[0]);
+    bool right = trigger_crossed(SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), &held[1]);
+    if (left || right) {
+        // SDL sends the two rumble channels to Triton's left and right grip motors.
+        bool ok = SDL_RumbleGamepad(pad, left ? 0xc000 : 0, right ? 0xc000 : 0, 35);
+        const char *side = left && right ? "Both" : left ? "Left"
+                                                         : "Right";
+        SDL_snprintf(result, size, "%s trigger feedback: %s", side, ok ? "sent" : SDL_GetError());
+    }
+}
+
 static bool set_adaptive_triggers(SDL_Gamepad *pad, const Uint8 *trigger_effect)
 {
     // DualSense effect payload used by SDL's testcontroller.
@@ -178,7 +203,7 @@ static SDL_Gamepad *get_open_gamepad(void)
     return pad;
 }
 
-static void show_gamepad(SDL_Gamepad *pad, const unsigned clicks[2])
+static void show_gamepad(SDL_Gamepad *pad, const unsigned clicks[2], bool trigger_feedback)
 {
     SDL_PropertiesID props = SDL_GetGamepadProperties(pad);
     SDL_GamepadType type = SDL_GetRealGamepadType(pad);
@@ -207,7 +232,7 @@ static void show_gamepad(SDL_Gamepad *pad, const unsigned clicks[2])
     if (triton) {
         SDL_Joystick *joystick = SDL_GetGamepadJoystick(pad);
         if (SDL_GetNumJoystickButtons(joystick) > TRITON_RIGHT_TRIGGER_CLICK) {
-            pb_printat(10, TEXT_LEFT, "Clicks: L%s %-5u R%s %-5u",
+            pb_printat(10, TEXT_LEFT, "Raw clicks: L%s %-5u R%s %-5u",
                        SDL_GetJoystickButton(joystick, TRITON_LEFT_TRIGGER_CLICK) ? "*" : "-", clicks[0],
                        SDL_GetJoystickButton(joystick, TRITON_RIGHT_TRIGGER_CLICK) ? "*" : "-", clicks[1]);
         } else {
@@ -224,6 +249,8 @@ static void show_gamepad(SDL_Gamepad *pad, const unsigned clicks[2])
     const char *trigger = "Trigger rumble [-]";
     if (type == SDL_GAMEPAD_TYPE_PS5) {
         trigger = "Trigger vibration";
+    } else if (triton) {
+        trigger = trigger_feedback ? "Trigger click [on]" : "Trigger click [off]";
     } else if (SDL_GetBooleanProperty(props, SDL_PROP_GAMEPAD_CAP_TRIGGER_RUMBLE_BOOLEAN, false)) {
         trigger = "Trigger rumble";
     }
@@ -247,6 +274,8 @@ int main(void)
     char result[TEXT_WIDTH + 1] = "";
     unsigned clicks[2] = {0};
     unsigned led_step = 0;
+    bool trigger_feedback = false;
+    bool trigger_held[2] = {false};
     bool player_led = false;
     bool pbkit_initialized = false;
     int exit_code = 1;
@@ -325,6 +354,13 @@ int main(void)
                             adaptive_pad = event.gbutton.which;
                             adaptive_end = SDL_GetTicks() + 3000;
                         }
+                    } else if (east && is_triton(pad)) {
+                        trigger_feedback = !trigger_feedback;
+                        // A trigger already held when enabling the test must be released first.
+                        trigger_held[0] = trigger_held[1] = true;
+                        SDL_strlcpy(result, trigger_feedback ? "Pull LT or RT to feel feedback" : "Trigger feedback off",
+                                    sizeof(result));
+                        continue;
                     } else if (east) {
                         operation = "Trigger rumble";
                         ok = SDL_RumbleGamepadTriggers(pad, 0x8000, 0xb000, 400);
@@ -347,6 +383,7 @@ int main(void)
                 clear_adaptive_triggers(adaptive_pad);
                 adaptive_pad = 0;
                 clicks[0] = clicks[1] = 0;
+                trigger_feedback = false;
                 led_step = 0;
                 player_led = false;
                 result[0] = '\0';
@@ -359,6 +396,9 @@ int main(void)
             clear_adaptive_triggers(adaptive_pad);
             adaptive_pad = 0;
         }
+        if (trigger_feedback) {
+            pulse_triton_triggers(pad, trigger_held, result, sizeof(result));
+        }
 
         pb_wait_for_vbl();
         pb_target_back_buffer();
@@ -370,7 +410,7 @@ int main(void)
         pb_printat(15, TEXT_LEFT, "Quit: Start+Back+LT+RT+LB+RB (White/Black)");
 #endif
         if (pad) {
-            show_gamepad(pad, clicks);
+            show_gamepad(pad, clicks, trigger_feedback);
             pb_printat(14, TEXT_LEFT, "%s", result);
         } else {
             pb_printat(3, TEXT_LEFT, "Connect a USB controller.");
