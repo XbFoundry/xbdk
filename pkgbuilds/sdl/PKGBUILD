@@ -2,7 +2,7 @@
 
 pkgname=sdl
 pkgver=3.4.20
-pkgrel=8
+pkgrel=9
 pkgdesc='Cross-platform multimedia library for graphics, audio, and input'
 arch=('xbox')
 url='https://github.com/libsdl-org/SDL'
@@ -10,7 +10,7 @@ license=(
     'MIT'
     'Zlib'
 )
-depends=('libusbohci>=0.r24.6a0c5fe-3')
+depends=('libusbohci>=0.r24.6a0c5fe-5')
 makedepends=(
     'xbdk'
     'clang'
@@ -66,8 +66,8 @@ sha256sums=(
     '6beb851d15366e78b14cde2d450f38af42b989e5cc52de483c851841b071025d'
     '6923796d90f42e033d8db1abab5db19b05fb88ef14046bb7f8e66892636fee3f'
     '4b55df04425bfb510cd0912471f2683c0e0e27dcc560704f2d293ef6874be1b9'
-    'f95776fae80161b66ae316f8009854487ac9576f74c1462e0b70bd1dd216df4e'
-    'f238c4f73e7e2d454630629443a883e3d37a6afe339306d3aece46810c44e701'
+    'f1814a0e6e7364f9af3bb5b5346546f52c56c260b6636b2aeecdf8aafafb568b'
+    'b2768bd55f585aa2d4b21ed3ebdcd2fa3bb35a249cef86e327cb727e113ee120'
 )
 
 prepare() {

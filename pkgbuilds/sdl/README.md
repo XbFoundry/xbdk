@@ -118,6 +118,12 @@ reconnect the adapter, then check for a full-speed connection and
 RAM. The larger `045e:02e6` adapter uses a different firmware and needs its own
 test.
 
+The bundled `usb` sample also probes Steam Puck HID slots. Open it, connect the
+Puck, then power on the paired controller and press a button. The screen
+reports how many slot interfaces SDL opened, the result of its feature write,
+and the first packet length it received for each HID report ID. For example,
+`42` and `47` are gamepad states and `40` and `41` are desktop reports.
+
 Bluetooth HID pairing and Xbox Wireless radio pairing and GIP input still
 need host drivers. Controller audio, audio-driven haptics, and NFC also need
 separate implementations.

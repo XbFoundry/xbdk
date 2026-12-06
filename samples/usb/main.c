@@ -11,6 +11,10 @@ void usbBluetoothInit(void);
 void usbBluetoothPump(void);
 void usbWirelessInit(void);
 void usbWirelessPump(void);
+#ifdef XBDK_SAMPLE_BUNDLE
+void usbPuckChanged(const UDEV_T *device, bool connected);
+void usbPuckPump(void);
+#endif
 
 /*
  * This demo will initialise the usb stack, detect events on the usb ports
@@ -32,6 +36,9 @@ void device_connection_callback(UDEV_T *udev, int status)
     }
     debugPrint("USB port %u: %04x:%04x connected (%s speed)\n", udev->port_num,
                udev->descriptor.idVendor, udev->descriptor.idProduct, speed);
+#ifdef XBDK_SAMPLE_BUNDLE
+    usbPuckChanged(udev, true);
+#endif
 }
 
 void device_disconnect_callback(UDEV_T *udev, int status)
@@ -39,6 +46,9 @@ void device_disconnect_callback(UDEV_T *udev, int status)
     debugPrint("Device disconnected on USB hub port %u (VID: %04x PID: %04x)\n", udev->port_num,
                udev->descriptor.idVendor,
                udev->descriptor.idProduct);
+#ifdef XBDK_SAMPLE_BUNDLE
+    usbPuckChanged(udev, false);
+#endif
 }
 
 static void install_usb_callbacks(void)
@@ -62,6 +72,8 @@ int main(void)
     // SDL starts and polls the USB core when gamepad support is active.
     SDL_SetXboxUSBInputCallbacks(install_usb_callbacks, pump_usb_tests);
     SDL_SetMainReady();
+    // Leave the Puck's HID handles available for raw reads in this sample.
+    SDL_SetHint(SDL_HINT_JOYSTICK_HIDAPI_STEAM, "0");
     if (!SDL_Init(SDL_INIT_GAMEPAD | SDL_INIT_VIDEO)) {
         debugPrint("SDL init failed: %s\n", SDL_GetError());
         sampleQuitDelay(3000);
@@ -79,6 +91,7 @@ int main(void)
     while (1) {
 #ifdef XBDK_SAMPLE_BUNDLE
         SDL_PumpEvents();
+        usbPuckPump();
         sampleQuitDelay(16);
 #else
         usbh_pooling_hubs();

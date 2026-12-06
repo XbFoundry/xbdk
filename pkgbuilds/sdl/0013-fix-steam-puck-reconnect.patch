@@ -1,22 +1,16 @@
-Subject: Fix Steam Puck slot reconnect and report its wireless connection
+Subject: Request gamepad reports from idle Steam Puck slots and handle reconnect
 
 --- a/src/joystick/hidapi/SDL_hidapi_steam_triton.c
 +++ b/src/joystick/hidapi/SDL_hidapi_steam_triton.c
-@@ -42,6 +42,13 @@
+@@ -42,6 +42,7 @@
  
  // Steam Controller hardware safety timeout is around 50ms, so we resend rumble every 40ms
  #define TRITON_RUMBLE_RESEND_INTERVAL_MS 40
 +#define TRITON_LIZARD_REFRESH_INTERVAL_MS 3000
-+
-+enum
-+{
-+    TRITON_LIZARD_MOUSE_REPORT = 0x40,
-+    TRITON_LIZARD_KEYBOARD_REPORT = 0x41,
-+};
  
  enum
  {
-@@ -393,12 +400,15 @@ static bool HIDAPI_DriverSteamTriton_SetControllerConnected(SDL_HIDAPI_Device *d
+@@ -393,12 +394,15 @@ static bool HIDAPI_DriverSteamTriton_SetControllerConnected(SDL_HIDAPI_Device *d
          if (connected) {
              SDL_JoystickID joystickID;
              if (!HIDAPI_JoystickConnected(device, &joystickID)) {
@@ -32,7 +26,7 @@ Subject: Fix Steam Puck slot reconnect and report its wireless connection
          }
      }
      return true;
-@@ -450,7 +460,7 @@ static bool HIDAPI_DriverSteamTriton_IsSupportedDevice(
+@@ -450,7 +454,7 @@ static bool HIDAPI_DriverSteamTriton_IsSupportedDevice(
      int interface_protocol)
  {
  
@@ -41,30 +35,29 @@ Subject: Fix Steam Puck slot reconnect and report its wireless connection
          if (interface_number >= 2 && interface_number <= 5) {
              // The set of controller interfaces for Proteus & Nereid...currently
              return true;
-@@ -504,7 +514,7 @@ static bool HIDAPI_DriverSteamTriton_UpdateDevice(SDL_HIDAPI_Device *device)
+@@ -502,13 +506,17 @@ static bool HIDAPI_DriverSteamTriton_UpdateDevice(SDL_HIDAPI_Device *device)
+         joystick = SDL_GetJoystickFromID(device->joysticks[0]);
+     }
  
-     if (ctx->connected && joystick) {
-         Uint64 now = SDL_GetTicks();
+-    if (ctx->connected && joystick) {
+-        Uint64 now = SDL_GetTicks();
 -        if (!ctx->last_lizard_update || (now - ctx->last_lizard_update) >= 3000) {
++    const Uint64 now = SDL_GetTicks();
++    // A paired Puck slot may be silent in desktop mode or have already sent its connect report.
++    // Request gamepad reports as soon as the slot opens and keep trying while it is idle.
++    if (IsProteusDongle(device->product_id) || (ctx->connected && joystick)) {
 +        if (!ctx->last_lizard_update || (now - ctx->last_lizard_update) >= TRITON_LIZARD_REFRESH_INTERVAL_MS) {
              DisableSteamTritonLizardMode(device->dev);
              ctx->last_lizard_update = now;
          }
-@@ -534,27 +544,44 @@ static bool HIDAPI_DriverSteamTriton_UpdateDevice(SDL_HIDAPI_Device *device)
- #endif
++    }
  
++    if (ctx->connected && joystick) {
+         if (ctx->low_frequency_rumble || ctx->high_frequency_rumble) {
+             if ((now - ctx->last_rumble_time) >= TRITON_RUMBLE_RESEND_INTERVAL_MS) {
+                 HIDAPI_DriverSteamTriton_RumbleJoystick(device, joystick, ctx->low_frequency_rumble, ctx->high_frequency_rumble);
+@@ -536,25 +544,31 @@ static bool HIDAPI_DriverSteamTriton_UpdateDevice(SDL_HIDAPI_Device *device)
          switch (data[0]) {
-+        case TRITON_LIZARD_MOUSE_REPORT:
-+        case TRITON_LIZARD_KEYBOARD_REPORT:
-+            if (!ctx->connected && IsProteusDongle(device->product_id) && r > 1) {
-+                // A previously paired controller can send desktop reports before we see its link status.
-+                Uint64 now = SDL_GetTicks();
-+                if (!ctx->last_lizard_update || (now - ctx->last_lizard_update) >= TRITON_LIZARD_REFRESH_INTERVAL_MS) {
-+                    DisableSteamTritonLizardMode(device->dev);
-+                    ctx->last_lizard_update = now;
-+                }
-+            }
-+            break;
          case ID_TRITON_CONTROLLER_STATE:
          case ID_TRITON_CONTROLLER_STATE_BLE:
 +            if (r < (1 + sizeof(TritonMTUNoQuat_t))) {
@@ -97,7 +90,7 @@ Subject: Fix Steam Puck slot reconnect and report its wireless connection
                  TritonMTUNoQuat32TS_t *pTritonReport = (TritonMTUNoQuat32TS_t *)&data[1];
                  HIDAPI_DriverSteamTriton_HandleState_Timestamp(device, joystick, pTritonReport);
              }
-@@ -570,6 +597,7 @@ static bool HIDAPI_DriverSteamTriton_UpdateDevice(SDL_HIDAPI_Device *device)
+@@ -570,6 +584,7 @@ static bool HIDAPI_DriverSteamTriton_UpdateDevice(SDL_HIDAPI_Device *device)
              if (r >= (1 + sizeof(TritonWirelessStatus_t))) {
                  TritonWirelessStatus_t *pTritonWirelessStatus = (TritonWirelessStatus_t *)&data[1];
                  HIDAPI_DriverSteamTriton_HandleWirelessStatus(device, pTritonWirelessStatus);
@@ -105,7 +98,7 @@ Subject: Fix Steam Puck slot reconnect and report its wireless connection
              }
              break;
          default:
-@@ -588,6 +616,9 @@ static bool HIDAPI_DriverSteamTriton_OpenJoystick(SDL_HIDAPI_Device *device, SDL
+@@ -588,6 +603,9 @@ static bool HIDAPI_DriverSteamTriton_OpenJoystick(SDL_HIDAPI_Device *device, SDL
      joystick->nbuttons = SDL_GAMEPAD_NUM_TRITON_BUTTONS;
      joystick->naxes = SDL_GAMEPAD_AXIS_COUNT;
      joystick->nhats = 1;

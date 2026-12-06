@@ -13,6 +13,7 @@ enum {
     XBOX_USB_PACKET_SIZE = 64,
     XBOX_USB_CONTROL_SIZE = 4096,
     XBOX_USB_PENDING_READS = 8,
+    XBOX_USB_PUCK_READS_PER_SLOT = 2,
     XBOX_USB_TIMEOUT_MS = 100,
     XBOX_HID_DESCRIPTOR = 0x21,
     XBOX_HID_REPORT_DESCRIPTOR = 0x22,
@@ -43,6 +44,7 @@ struct hid_device_ {
     XboxHIDInterface *interface;
     struct hid_device_info *info;
     UTR_T *reads[XBOX_USB_PENDING_READS];
+    unsigned int read_count;
     unsigned int read_index;
     bool nonblocking;
     const wchar_t *error;
@@ -118,14 +120,14 @@ static int XboxHID_Control(UDEV_T *udev, Uint8 type, Uint8 request, Uint16 value
 {
     const bool read = (type & REQ_TYPE_IN) != 0;
     UTR_T *transfer;
-    int result = -1;
+    int result;
 
     if (length > XBOX_USB_CONTROL_SIZE) {
-        return -1;
+        return USBH_ERR_INVALID_PARAM;
     }
     transfer = XboxHID_AllocateTransfer(udev, length);
     if (!transfer) {
-        return -1;
+        return USBH_ERR_MEMORY_OUT;
     }
     transfer->setup.bmRequestType = type;
     transfer->setup.bRequest = request;
@@ -137,11 +139,17 @@ static int XboxHID_Control(UDEV_T *udev, Uint8 type, Uint8 request, Uint16 value
     }
 
     transfer->bIsTransferDone = 0;
-    if (udev->hc_driver->ctrl_xfer(transfer) != USBH_OK) {
+    result = udev->hc_driver->ctrl_xfer(transfer);
+    if (result != USBH_OK) {
         transfer->bIsTransferDone = 1;
     } else if (!XboxHID_Wait(transfer, SDL_GetTicks() + XBOX_USB_TIMEOUT_MS)) {
         usbh_quit_utr(transfer);
-    } else if (transfer->status == USBH_OK && transfer->xfer_len <= length) {
+        result = USBH_ERR_TIMEOUT;
+    } else if (transfer->status != USBH_OK) {
+        result = transfer->status;
+    } else if (transfer->xfer_len > length) {
+        result = USBH_ERR_DATA_BUFF;
+    } else {
         result = (int)transfer->xfer_len;
         if (read && result > 0) {
             SDL_memcpy(data, transfer->buff, result);
@@ -284,6 +292,14 @@ static bool XboxHID_IsXboxInterface(const DESC_DEV_T *device, const DESC_IF_T *i
             (receiver && iface->bInterfaceProtocol == 0));
 }
 
+static bool XboxHID_IsPuckSlot(const DESC_DEV_T *device, const DESC_IF_T *iface)
+{
+    return device->idVendor == USB_VENDOR_VALVE &&
+           (device->idProduct == USB_PRODUCT_VALVE_STEAM_PROTEUS_DONGLE ||
+            device->idProduct == USB_PRODUCT_VALVE_STEAM_NEREID_DONGLE) &&
+           iface->bInterfaceNumber >= 2 && iface->bInterfaceNumber <= 5;
+}
+
 static int XboxHID_Probe(IFACE_T *iface)
 {
     const DESC_IF_T *description = iface->aif->ifd;
@@ -314,7 +330,9 @@ static int XboxHID_Probe(IFACE_T *iface)
     interface->info.bus_type = HID_API_BUS_USB;
     if (hid) {
         XboxHID_GetReportDescriptor(interface);
-        if (!XboxHID_HasGamepadUsage(interface)) {
+        // SDL's Triton driver identifies Puck slots by USB interface number.
+        // Keep those slots available when their HID report descriptor cannot be read.
+        if (!XboxHID_HasGamepadUsage(interface) && !XboxHID_IsPuckSlot(device, description)) {
             SDL_free(interface->descriptor);
             SDL_free(interface);
             return USBH_ERR_NOT_MATCHED;
@@ -459,15 +477,15 @@ static struct hid_device_info *hid_enumerate(unsigned short vendor_id, unsigned 
     return list;
 }
 
-static bool XboxHID_Submit(UTR_T *transfer)
+static int XboxHID_Submit(UTR_T *transfer)
 {
     transfer->xfer_len = 0;
     transfer->bIsTransferDone = 0;
-    if (usbh_int_xfer(transfer) != USBH_OK) {
+    int result = usbh_int_xfer(transfer);
+    if (result != USBH_OK) {
         transfer->bIsTransferDone = 1;
-        return false;
     }
-    return true;
+    return result;
 }
 
 static hid_device *XboxHID_Open(XboxHIDInterface *interface)
@@ -478,28 +496,38 @@ static hid_device *XboxHID_Open(XboxHIDInterface *interface)
     }
     hid_device *device = SDL_calloc(1, sizeof(*device));
     if (!device) {
+        SDL_OutOfMemory();
         return NULL;
     }
     device->info = XboxHID_CopyInfo(&interface->info);
     if (!device->info) {
         SDL_free(device);
+        SDL_OutOfMemory();
         return NULL;
     }
     device->interface = interface;
     interface->open = device;
-    for (int i = 0; i < XBOX_USB_PENDING_READS; ++i) {
+    // A Puck opens four slots even when only one is paired. Give each a small
+    // queue so idle slots leave host descriptors available for control traffic.
+    const unsigned reads = XboxHID_IsPuckSlot(&interface->iface->udev->descriptor, interface->iface->aif->ifd)
+                               ? XBOX_USB_PUCK_READS_PER_SLOT
+                               : XBOX_USB_PENDING_READS;
+    for (unsigned i = 0; i < reads; ++i) {
         UTR_T *transfer = XboxHID_AllocateTransfer(interface->iface->udev, interface->in->wMaxPacketSize);
         device->reads[i] = transfer;
+        int result = USBH_ERR_MEMORY_OUT;
         if (transfer) {
             transfer->ep = interface->in;
+            result = XboxHID_Submit(transfer);
         }
-        if (!transfer || !XboxHID_Submit(transfer)) {
+        if (result != USBH_OK) {
             XboxHID_Stop(device);
             hid_free_enumeration(device->info);
             SDL_free(device);
-            SDL_SetError("Could not queue Xbox USB input");
+            SDL_SetError("Queue Xbox USB input %u failed (%d)", i + 1, result);
             return NULL;
         }
+        ++device->read_count;
     }
     return device;
 }
@@ -563,12 +591,14 @@ static int hid_read_timeout(hid_device *device, unsigned char *data, size_t leng
                 count = (int)SDL_min(length, transfer->xfer_len);
                 SDL_memcpy(data, transfer->buff, count);
             }
-            if (count >= 0 && XboxHID_Submit(transfer)) {
-                device->read_index = (device->read_index + 1) % XBOX_USB_PENDING_READS;
+            int result = count >= 0 ? XboxHID_Submit(transfer) : transfer->status;
+            if (count >= 0 && result == USBH_OK) {
+                device->read_index = (device->read_index + 1) % device->read_count;
                 SDL_XBOX_UnlockUSB();
                 return count;
             }
             device->error = L"Xbox USB interrupt input failed";
+            SDL_SetError("Xbox USB input failed (%d)", count < 0 && result == USBH_OK ? USBH_ERR_DATA_BUFF : result);
             SDL_XBOX_UnlockUSB();
             return -1;
         }
@@ -598,7 +628,7 @@ static int XboxHID_ControlReport(hid_device *device, Uint8 type, bool read, void
     }
     const Uint8 report_id = *(const Uint8 *)data;
     const int prefix = report_id == 0 ? 1 : 0;
-    int result = -1;
+    int result = USBH_ERR_NOT_SUPPORTED;
     SDL_XBOX_LockUSB();
     XboxHIDInterface *interface = device->interface;
     if (interface && interface->info.interface_class == USB_CLASS_HID) {
@@ -609,6 +639,7 @@ static int XboxHID_ControlReport(hid_device *device, Uint8 type, bool read, void
     }
     if (result < 0) {
         device->error = L"Xbox USB control report failed";
+        SDL_SetError("Xbox USB control report failed (%d)", result);
     }
     SDL_XBOX_UnlockUSB();
     return result >= 0 ? result + prefix : -1;
@@ -633,7 +664,7 @@ static int hid_write(hid_device *device, const unsigned char *data, size_t lengt
             if (transfer) {
                 transfer->ep = interface->out;
                 SDL_memcpy(transfer->buff, data + prefix, size);
-                if (XboxHID_Submit(transfer)) {
+                if (XboxHID_Submit(transfer) == USBH_OK) {
                     if (XboxHID_Wait(transfer, SDL_GetTicks() + XBOX_USB_TIMEOUT_MS)) {
                         if (transfer->status == USBH_OK) {
                             result = (int)transfer->xfer_len + prefix;
