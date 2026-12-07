@@ -8,6 +8,7 @@
 
 enum {
     USB_CLASS_WIRELESS = 0xe0,
+    USB_CLASS_VENDOR_SPECIFIC = 0xff,
     USB_SUBCLASS_RF_CONTROLLER = 1,
     USB_PROTOCOL_BLUETOOTH = 1,
 };
@@ -46,7 +47,13 @@ static bool usable_endpoint(const EP_INFO_T *endpoint)
 static int init_radio(IFACE_T *interface)
 {
     const DESC_IF_T *descriptor = interface->aif->ifd;
-    if (descriptor->bInterfaceClass != USB_CLASS_WIRELESS ||
+    const uint16_t vendor = interface->udev->descriptor.idVendor;
+    const uint16_t product = interface->udev->descriptor.idProduct;
+    // The Plugable USB-BT4LE and ASUS USB-BT400 use the standard Bluetooth
+    // HCI endpoints on interface 0 with a vendor-specific class.
+    const bool broadcom = descriptor->bInterfaceClass == USB_CLASS_VENDOR_SPECIFIC &&
+                          ((vendor == 0x0a5c && product == 0x21e8) || (vendor == 0x0b05 && product == 0x17cb));
+    if ((descriptor->bInterfaceClass != USB_CLASS_WIRELESS && !broadcom) ||
         descriptor->bInterfaceSubClass != USB_SUBCLASS_RF_CONTROLLER ||
         descriptor->bInterfaceProtocol != USB_PROTOCOL_BLUETOOTH ||
         descriptor->bAlternateSetting != 0 || descriptor->bInterfaceNumber != 0) {
