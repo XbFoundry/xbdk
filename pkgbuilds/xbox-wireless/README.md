@@ -43,9 +43,8 @@ govern use. [Microsoft Update Catalog entry](https://www.catalog.update.microsof
 
 Install `xbox-wireless` and `jitterentropy` from a package repository built from
 this checkout. Activate the SDK and run `make -C samples/xbox_wireless` to
-build the standalone tester. For a sample bundle that lists
-`xbox_wireless` in the launcher, set `XBDK_BUILD_XBOX_WIRELESS=1` when running
-`sh samples/build.sh bundle` with the usual sample packages installed.
+build the standalone tester. The [full sample bundle](../../README.md#build-samples)
+includes `xbox_wireless` in the launcher.
 
 1. Launch the tester and connect the adapter. If asked, press **Y** on a wired
    gamepad to download the pinned release. For offline setup, extract
