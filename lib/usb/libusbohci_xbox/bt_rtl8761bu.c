@@ -74,7 +74,7 @@ static size_t extract_rom_patch(uint8_t *image, size_t size, uint8_t rom)
         uint8_t version[PATCH_VERSION_SIZE];
         memcpy(version, image + 8, sizeof(version));
         memmove(image, image + offset, length);
-        memcpy(image + length - sizeof(version), version, sizeof(version));
+        memcpy(&image[length - PATCH_VERSION_SIZE], version, sizeof(version));
         return length;
     }
     return 0;

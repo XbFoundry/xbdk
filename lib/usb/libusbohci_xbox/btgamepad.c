@@ -1454,7 +1454,7 @@ static void authentication_complete(BluetoothLink *link, const uint8_t *data)
     }
     if (status) {
         record_error(status == HCI_PIN_OR_KEY_MISSING && !link->bonding ? "Link key missing. Pair again"
-                                                                       : "Bluetooth authentication",
+                                                                        : "Bluetooth authentication",
                      status);
         close_link(link);
     } else if (!link->encrypted) {
@@ -1731,13 +1731,15 @@ static void receive_event(const uint8_t *packet, size_t length)
         }
         break;
     case EVT_MODE_CHANGE:
-        if (length == 6 && (link = link_from_handle(get16(data + 1)))) {
+        link = length == 6 ? link_from_handle(get16(data + 1)) : NULL;
+        if (link) {
             trace("ACL mode " TRACE_PEER " status=%02x mode=%u interval=%u", TRACE_SUFFIX(link->state.address),
                   (unsigned)data[0], (unsigned)data[3], (unsigned)get16(data + 4));
         }
         break;
     case EVT_DISCONNECTION_COMPLETE:
-        if (length == 4 && !data[0] && (link = link_from_handle(get16(data + 1)))) {
+        link = length == 4 && !data[0] ? link_from_handle(get16(data + 1)) : NULL;
+        if (link) {
             trace("disconnected " TRACE_PEER " reason=%02x encrypted=%u reports=%u", TRACE_SUFFIX(link->state.address),
                   (unsigned)data[3], (unsigned)link->encrypted, link->state.reports);
             if (data[3] == HCI_CONNECTION_TIMEOUT && link_ready(link) && !link->state.reports) {
@@ -1747,12 +1749,14 @@ static void receive_event(const uint8_t *packet, size_t length)
         }
         break;
     case EVT_AUTHENTICATION_COMPLETE:
-        if (length == 3 && (link = link_from_handle(get16(data + 1))) && !link->closing) {
+        link = length == 3 ? link_from_handle(get16(data + 1)) : NULL;
+        if (link && !link->closing) {
             authentication_complete(link, data);
         }
         break;
     case EVT_REMOTE_NAME:
-        if (length < 7 || !(link = link_from_address(data + 1)) || link->closing) {
+        link = length >= 7 ? link_from_address(data + 1) : NULL;
+        if (!link || link->closing) {
             break;
         }
         if (length > 7 && !data[0] && data[7]) {
@@ -1770,7 +1774,8 @@ static void receive_event(const uint8_t *packet, size_t length)
         }
         break;
     case EVT_ENCRYPTION_CHANGE:
-        if (length >= 4 && (link = link_from_handle(get16(data + 1))) && !link->closing) {
+        link = length >= 4 ? link_from_handle(get16(data + 1)) : NULL;
+        if (link && !link->closing) {
             encryption_changed(link, data);
         }
         break;
@@ -1796,7 +1801,8 @@ static void receive_event(const uint8_t *packet, size_t length)
         }
         break;
     case EVT_PAIRING_COMPLETE:
-        if (length == 7 && data[0] && (link = link_from_address(data + 1)) && !link->closing) {
+        link = length == 7 && data[0] ? link_from_address(data + 1) : NULL;
+        if (link && !link->closing) {
             record_error("Bluetooth pairing", data[0]);
             close_link(link);
         }
@@ -2208,7 +2214,8 @@ bool xbox_bt_gamepads_pair(const uint8_t address[XBOX_BT_ADDRESS_SIZE])
     }
     trace("selected " TRACE_PEER " %04x:%04x inquiry name=%.47s (%s)", TRACE_SUFFIX(address),
           (unsigned)candidate->vendor_id, (unsigned)candidate->product_id, candidate->device.name,
-          candidate->complete_name ? "complete" : candidate->device.name[0] ? "short" : "missing");
+          candidate->complete_name ? "complete" : candidate->device.name[0] ? "short"
+                                                                            : "missing");
     if (candidate->vendor_id && candidate->product_id) {
         link->state.vendor_id = candidate->vendor_id;
         link->state.product_id = candidate->product_id;
