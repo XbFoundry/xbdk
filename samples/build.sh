@@ -92,6 +92,8 @@ fi
 
 begin_group 'Building the sample launcher and archives'
 cp pkgbuilds/ttf-vegur/LICENSE "$work/image/samples/sdl_ttf/vegur-license.txt"
+cp "${XBOX_PACKAGE_PREFIX:?Set the installed package prefix}/share/licenses/driver-firmware/"*.txt \
+    "$work/image/samples/bluetooth_gamepad/"
 if [ "${XBDK_BUILD_XBOX_WIRELESS:-0}" = 1 ]; then
     cp "${XBOX_PACKAGE_PREFIX:?Set the installed package prefix}/share/licenses/xbox-wireless/"*.txt \
         "$work/image/samples/xbox_wireless/"

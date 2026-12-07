@@ -6,6 +6,7 @@
 #include <lwip/netdb.h>
 #include <lwip/sockets.h>
 #include <openssl/ssl.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
@@ -16,22 +17,19 @@ enum { DOWNLOAD_TIMEOUT_MS = 60000,
 typedef struct Transfer {
     int socket;
     DWORD started;
-    const XboxWirelessFirmwareCallbacks *callbacks;
-    XboxWirelessFirmwareStage stage;
+    const FirmwareDownload *download;
+    const DriverFirmwareCallbacks *callbacks;
+    DriverFirmwareStage stage;
     size_t received;
     bool cancelled;
 } Transfer;
 
-static const char request[] = "GET " FIRMWARE_PATH " HTTP/1.1\r\n"
-                              "Host: " FIRMWARE_HOST "\r\n"
-                              "User-Agent: XBDK\r\n"
-                              "Accept-Encoding: identity\r\n"
-                              "Connection: close\r\n\r\n";
-
 static bool report(Transfer *transfer)
 {
-    const size_t total = transfer->stage == XBOX_FIRMWARE_DOWNLOADING ? FIRMWARE_CAB_SIZE : 0;
-    if (!firmware_progress(transfer->callbacks, transfer->stage, transfer->received, total)) {
+    const bool downloading = transfer->stage == XBDK_FIRMWARE_DOWNLOADING;
+    const size_t received = downloading ? transfer->download->previous_bytes + transfer->received : 0;
+    const size_t total = downloading ? transfer->download->total_bytes : 0;
+    if (!firmware_progress(transfer->callbacks, transfer->stage, received, total)) {
         transfer->cancelled = true;
         return false;
     }
@@ -57,7 +55,7 @@ static bool connect_socket(Transfer *transfer)
 {
     const struct addrinfo hints = {.ai_family = AF_INET, .ai_socktype = SOCK_STREAM};
     struct addrinfo *addresses;
-    if (!report(transfer) || lwip_getaddrinfo(FIRMWARE_HOST, "443", &hints, &addresses)) {
+    if (!report(transfer) || lwip_getaddrinfo(transfer->download->host, "443", &hints, &addresses)) {
         return false;
     }
     bool connected = false;
@@ -134,6 +132,14 @@ static bool tls_retry(Transfer *transfer, SSL *ssl, int result)
 
 static bool tls_request(Transfer *transfer, SSL *ssl)
 {
+    char request[512];
+    const int length = snprintf(request, sizeof(request),
+                                "GET %s HTTP/1.1\r\nHost: %s\r\nUser-Agent: XBDK\r\n"
+                                "Accept-Encoding: identity\r\nConnection: close\r\n\r\n",
+                                transfer->download->path, transfer->download->host);
+    if (length < 0 || (size_t)length >= sizeof(request)) {
+        return false;
+    }
     int result;
     while ((result = SSL_connect(ssl)) != 1) {
         if (!tls_retry(transfer, ssl, result)) {
@@ -142,8 +148,8 @@ static bool tls_request(Transfer *transfer, SSL *ssl)
     }
 
     size_t offset = 0;
-    while (offset < sizeof(request) - 1) {
-        result = SSL_write(ssl, request + offset, (int)(sizeof(request) - 1 - offset));
+    while (offset < (size_t)length) {
+        result = SSL_write(ssl, request + offset, length - (int)offset);
         if (result > 0) {
             offset += (size_t)result;
         } else if (!tls_retry(transfer, ssl, result)) {
@@ -162,7 +168,7 @@ static int tls_read(Transfer *transfer, SSL *ssl, void *buffer, size_t size)
     return count;
 }
 
-static bool response_headers(char *headers)
+static bool response_headers(char *headers, size_t size)
 {
     if (strncmp(headers, "HTTP/1.1 200 ", 13) && strncmp(headers, "HTTP/1.0 200 ", 13)) {
         return false;
@@ -175,7 +181,7 @@ static bool response_headers(char *headers)
         if (!_strnicmp(line + 2, "Content-Length:", 15)) {
             char *end;
             const unsigned long length = strtoul(line + 17, &end, 10);
-            if (found_length || length != FIRMWARE_CAB_SIZE || strncmp(end, "\r\n", 2)) {
+            if (found_length || length != size || strncmp(end, "\r\n", 2)) {
                 return false;
             }
             found_length = true;
@@ -184,8 +190,9 @@ static bool response_headers(char *headers)
     return found_length;
 }
 
-static bool read_archive(Transfer *transfer, SSL *ssl, uint8_t *archive)
+static bool read_body(Transfer *transfer, SSL *ssl, uint8_t *output)
 {
+    const size_t size = transfer->download->size;
     char *headers = malloc(HEADER_LIMIT + 1);
     if (!headers) {
         return false;
@@ -204,8 +211,8 @@ static bool read_archive(Transfer *transfer, SSL *ssl, uint8_t *archive)
             char *body = end + 4;
             const size_t initial = length - (size_t)(body - headers);
             end[2] = '\0';
-            if (response_headers(headers)) {
-                memcpy(archive, body, initial);
+            if (initial <= size && response_headers(headers, size)) {
+                memcpy(output, body, initial);
                 transfer->received = initial;
                 ok = true;
             }
@@ -217,35 +224,37 @@ static bool read_archive(Transfer *transfer, SSL *ssl, uint8_t *archive)
         return false;
     }
 
-    while (transfer->received < FIRMWARE_CAB_SIZE && report(transfer)) {
-        const int count = tls_read(transfer, ssl, archive + transfer->received, FIRMWARE_CAB_SIZE - transfer->received);
+    while (transfer->received < size && report(transfer)) {
+        const int count = tls_read(transfer, ssl, output + transfer->received, size - transfer->received);
         if (count <= 0) {
             return false;
         }
         transfer->received += (size_t)count;
     }
-    return transfer->received == FIRMWARE_CAB_SIZE && report(transfer);
+    return transfer->received == size && report(transfer);
 }
 
-XboxWirelessFirmwareResult firmware_download(uint8_t *archive, const XboxWirelessFirmwareCallbacks *callbacks)
+DriverFirmwareResult firmware_download(const FirmwareDownload *download, uint8_t *body,
+                                       const DriverFirmwareCallbacks *callbacks)
 {
-    Transfer transfer = {.socket = -1, .started = GetTickCount(), .callbacks = callbacks, .stage = XBOX_FIRMWARE_CONNECTING};
+    Transfer transfer = {.socket = -1, .started = GetTickCount(), .download = download, .callbacks = callbacks, .stage = XBDK_FIRMWARE_CONNECTING};
     if (!connect_socket(&transfer)) {
-        return transfer.cancelled ? XBOX_FIRMWARE_CANCELLED : XBOX_FIRMWARE_NETWORK_ERROR;
+        return transfer.cancelled ? XBDK_FIRMWARE_CANCELLED : XBDK_FIRMWARE_NETWORK_ERROR;
     }
 
-    XboxWirelessFirmwareResult result = XBOX_FIRMWARE_TLS_ERROR;
+    DriverFirmwareResult result = XBDK_FIRMWARE_TLS_ERROR;
     SSL_CTX *context = SSL_CTX_new(TLS_client_method());
     SSL *ssl = NULL;
     BIO_METHOD *method = NULL;
     if (context && SSL_CTX_set_min_proto_version(context, TLS1_2_VERSION) &&
         add_trusted_root(context, digicert_g2, sizeof(digicert_g2)) &&
-        add_trusted_root(context, digicert_g3, sizeof(digicert_g3))) {
+        add_trusted_root(context, digicert_g3, sizeof(digicert_g3)) &&
+        add_trusted_root(context, sectigo_r46, sizeof(sectigo_r46))) {
         SSL_CTX_set_verify(context, SSL_VERIFY_PEER, NULL);
         ssl = SSL_new(context);
         method = BIO_meth_new(BIO_TYPE_SOURCE_SINK | BIO_get_new_index(), "xbdk lwIP socket");
-        if (ssl && method && SSL_set_tlsext_host_name(ssl, FIRMWARE_HOST) &&
-            X509_VERIFY_PARAM_set1_host(SSL_get0_param(ssl), FIRMWARE_HOST, 0) &&
+        if (ssl && method && SSL_set_tlsext_host_name(ssl, download->host) &&
+            X509_VERIFY_PARAM_set1_host(SSL_get0_param(ssl), download->host, 0) &&
             BIO_meth_set_read(method, socket_read) && BIO_meth_set_write(method, socket_write) &&
             BIO_meth_set_ctrl(method, socket_control)) {
             BIO *io = BIO_new(method);
@@ -254,8 +263,8 @@ XboxWirelessFirmwareResult firmware_download(uint8_t *archive, const XboxWireles
                 BIO_set_init(io, 1);
                 SSL_set_bio(ssl, io, io);
                 if (tls_request(&transfer, ssl)) {
-                    transfer.stage = XBOX_FIRMWARE_DOWNLOADING;
-                    result = read_archive(&transfer, ssl, archive) ? XBOX_FIRMWARE_OK : XBOX_FIRMWARE_NETWORK_ERROR;
+                    transfer.stage = XBDK_FIRMWARE_DOWNLOADING;
+                    result = read_body(&transfer, ssl, body) ? XBDK_FIRMWARE_OK : XBDK_FIRMWARE_NETWORK_ERROR;
                 }
             }
         }
@@ -264,5 +273,5 @@ XboxWirelessFirmwareResult firmware_download(uint8_t *archive, const XboxWireles
     BIO_meth_free(method);
     SSL_CTX_free(context);
     lwip_close(transfer.socket);
-    return transfer.cancelled ? XBOX_FIRMWARE_CANCELLED : result;
+    return transfer.cancelled ? XBDK_FIRMWARE_CANCELLED : result;
 }

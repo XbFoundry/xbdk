@@ -34,18 +34,40 @@ or the maximum number of XID devices.
 radio. SDL starts and polls it automatically. Applications using the host
 directly can register it after starting USB and poll it on the USB thread.
 The API lists discovered candidates and saved bonds, pairs with a selected
-address, forgets a saved bond, and exposes the latest raw HID report per slot.
+address, forgets a saved bond, and exchanges HID input, output, and control
+reports over an established link. The latest raw report is also available
+per slot for diagnostics.
 
 In **bluetooth_gamepad**, press **Y** on a working gamepad to scan. Put the new
 gamepad into sync mode, choose it by name or Bluetooth address with the
 D-pad, and press **A** to pair. Move a stick and check that the report count
-increases. Press **X** to open the saved-device list and press **A** twice on a
-device to forget it and disconnect it.
+increases. Press **X** to open the saved-device list. Press **Menu** to reconnect
+the selected device using its saved bond, or press **A** twice to forget it.
 
 Titles using the SDK store Bluetooth Classic bonds in `E:\xbdk\bluetooth` by
 the USB adapter's Bluetooth address. Use the same radio in another title to
-reuse its bonds. The host tries saved addresses when the radio starts and
-accepts reconnects from saved devices when they wake. Two snapshots retain
-the last complete copy after an interrupted write. The sample shows
-**Session only** if storage is unavailable.
-Keep this directory private when sharing disk images or logs.
+reuse its bonds. The host saves the controller identity with each bond.
+Older bond files remain readable. Wake a paired DualSense or Switch Pro
+with PS or Home to let it reconnect. The radio accepts pages from saved
+devices and also periodically pages Xbox controllers. Two snapshots retain
+the last complete copy after an interrupted write.
+The sample shows **Session only** if storage is unavailable.
+
+When an RTL8761BU radio such as the ASUS USB-BT500 needs firmware, press
+**RB** (**Black** on an original Xbox controller) on the Bluetooth Gamepads
+input screen to download and install it.
+Replug the adapter when prompted and look for **RTL8761BU firmware active**.
+Applications can use the optional
+[`driver-firmware` package](../driver-firmware/README.md) for this workflow.
+For offline setup, use the original file names
+[`rtl8761bu_fw.bin`](https://gitlab.com/kernel-firmware/linux-firmware/-/raw/20260221/rtl_bt/rtl8761bu_fw.bin)
+and [`rtl8761bu_config.bin`](https://gitlab.com/kernel-firmware/linux-firmware/-/raw/20260221/rtl_bt/rtl8761bu_config.bin)
+in `E:\xbdk\drivers`.
+The driver loads the matching patch into adapter RAM before enabling
+connections. Without the firmware file the radio runs from its built-in ROM.
+
+In **bluetooth_gamepad**, press **Menu** on the input screen to start or
+stop a reconnect capture. The capture follows the adapter across XBDK
+titles. `E:\xbdk\bluetooth\reconnect.log` contains the latest events and
+`reconnect.prev.log` retains the previous segment after rollover. Share
+the capture when diagnosing reconnect trouble. Keep the bond files private.

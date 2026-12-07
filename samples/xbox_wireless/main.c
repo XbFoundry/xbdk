@@ -7,8 +7,9 @@
 #include <windows.h>
 #include <xbox-wireless.h>
 
+#include "../firmware-ui.h"
+#include "../gamepads.h"
 #include "../quit.h"
-#include "firmware-ui.h"
 #include <SDL3/SDL_xbox.h>
 
 enum { LEFT_MARGIN = 5,
@@ -20,6 +21,19 @@ static unsigned selected = XBOX_WIRELESS_SLOTS;
 static uint16_t previous_views;
 static uint16_t previous_buttons;
 static DWORD stop_rumble;
+
+static bool firmware_download_pressed(void)
+{
+    static bool previous;
+    const SampleGamepads *gamepads = sampleGamepads();
+    bool pressed = false;
+    for (size_t i = 0; i < gamepads->count; ++i) {
+        pressed |= SDL_GetGamepadButton(gamepads->pads[i], SDL_GAMEPAD_BUTTON_NORTH);
+    }
+    const bool down = pressed && !previous;
+    previous = pressed;
+    return down;
+}
 
 static void register_driver(void)
 {
@@ -137,7 +151,7 @@ int main(void)
         return 1;
     }
 
-    firmwareUiInit();
+    firmwareUiInit(XBDK_FIRMWARE_XBOX_WIRELESS);
     SDL_SetXboxUSBInputCallbacks(register_driver, xbox_wireless_poll);
     SDL_SetMainReady();
     // The Xbox video event pump invokes the registered USB poll callback.
@@ -162,8 +176,15 @@ int main(void)
             continue;
         }
         last_frame = frame;
-        firmwareUiPoll(xbox_wireless_status());
+        if (firmwareUiPoll()) {
+            firmwareUiRequireReplug(!xbox_wireless_retry_firmware() && xbox_wireless_status() == XBOX_WIRELESS_READY);
+        }
         const XboxWirelessStatus status = xbox_wireless_status();
+        const bool offer_firmware = status == XBOX_WIRELESS_FIRMWARE_REQUIRED ||
+                                    (status == XBOX_WIRELESS_READY && firmwareUiNeedsDownload());
+        if (firmware_download_pressed() && offer_firmware) {
+            firmwareUiStart();
+        }
         const unsigned previous = selected;
         unsigned radio_slots;
         const unsigned gamepads = select_controller(&radio_slots);
@@ -187,7 +208,7 @@ int main(void)
         pb_printat(4, LEFT_MARGIN, "%.*s", TEXT_WIDTH, xbox_wireless_message());
         pb_printat(5, LEFT_MARGIN, "Gamepads %u   Radio slots %u", gamepads, radio_slots);
         show_controller(selected);
-        const int firmware_rows = firmwareUiDraw(status, FOOTER_ROW, LEFT_MARGIN);
+        const int firmware_rows = firmwareUiDraw(offer_firmware, "Y downloads Microsoft driver", FOOTER_ROW, LEFT_MARGIN);
         XboxWirelessDiagnostics diagnostics;
         if (firmware_rows + 2 <= FOOTER_ROWS && xbox_wireless_diagnostics(&diagnostics)) {
             const int row = FOOTER_ROW + firmware_rows;

@@ -20,8 +20,10 @@ The original filename is `FW_ACC_00U.bin`. Place it in `E:\xbdk\drivers` to
 share it between titles. The title's `D:\` drive is also searched. Earlier
 installs using `xone_dongle_02fe.bin` continue to work.
 
-Applications can link `xbox-wireless-firmware` alongside `xbox-wireless` to
-provision firmware on the console. Use `xbox_wireless_firmware_release()` for
+Applications can link [`driver-firmware`](../driver-firmware/README.md) to
+provision this adapter or an RTL8761BU radio through the same API. The
+`xbox-wireless-firmware` compatibility API remains available alongside
+`xbox-wireless`. Use `xbox_wireless_firmware_release()` for
 the version, source URL, and terms link to show in the UI.
 `xbox_wireless_firmware_is_current()` checks the local image.
 `xbox_wireless_firmware_prepare()` uses the title's approval and progress

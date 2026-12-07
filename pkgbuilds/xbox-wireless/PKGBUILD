@@ -2,18 +2,17 @@
 
 pkgname=xbox-wireless
 pkgver=0.r7e533d7
-pkgrel=1
+pkgrel=2
 pkgdesc='Xbox Wireless Adapter radio and gamepad driver for the original Xbox'
 arch=('xbox')
 url='https://github.com/Jacckii/Xbox360-Series-Controllers-Native'
 license=(
     'GPL-3.0-only'
     'BSD-2-Clause'
-    'LGPL-2.1-only'
 )
 depends=(
     'libusbohci>=0.r24.6a0c5fe-5'
-    'lwip'
+    'driver-firmware'
     'openssl'
 )
 makedepends=(
@@ -31,7 +30,6 @@ options=(
     '!buildflags'
 )
 _commit=7e533d7cff16b92d5271cea645a52d5092070864
-_mspack_version=0.11alpha
 source=(
     "$pkgname-$_commit.tar.gz::$url/archive/$_commit.tar.gz"
     '0001-bound-ohci-transfers-and-gip-headers.patch'
@@ -41,11 +39,6 @@ source=(
     'xbox-wireless.h'
     'xbox-wireless-firmware.c'
     'xbox-wireless-firmware.h'
-    'firmware-download.c'
-    'firmware-download.h'
-    "https://www.cabextract.org.uk/libmspack/libmspack-$_mspack_version.tar.gz"
-    'https://cacerts.digicert.com/DigiCertGlobalRootG2.crt'
-    'https://cacerts.digicert.com/DigiCertGlobalRootG3.crt'
 )
 sha256sums=(
     '4bfdb0b471bdea243550934782b3f16839f52ab43307d0d30e2995221ef622cc'
@@ -54,13 +47,8 @@ sha256sums=(
     'd9f44a4d434086fa5d64298a17bf7019022417eed08f0d86a310a96a9f9b5611'
     '2ed37bd8eca04105ea2fe919f1e06e9f70edc8505f60d11d7114ab9d74c433a6'
     'f6e653c9037b3e90e3daa0a6bab33bc97c9f4d9d3968cdc0e263790f0ce5abec'
-    '675c8390f1e3cd2ffe37effb8adb48939efb5cd373fbd5d5175989c066f17586'
-    '834b157293f88d53b5d7b31abadd5d7f00f7310da7db76f85b099a96e3cb447c'
-    'cf5acd917c13f4bbf74a62ca95aebd34f3095ca737fe006ed2c7d1e8d5df3753'
-    '6107fc3454f7472fbc54e1b9cac9d177ae1a3f6084c889c9c65a5e7f5730791f'
-    '70dd1fb2f0aecc36791b71a1e1840e62173079eadaa081192d1c323a0eeea21b'
-    'cb3ccbb76031e5e0138f8dd39a23f9de47ffc35e43c1144cea27d46a5ab1cb5f'
-    '31ad6648f8104138c738f39ea4320133393e3a18cc02296ef97c2ac9ef6731d0'
+    '9844969624b385bfffb5f78cea0744e07b722b46f7a8659c45467b352de60991'
+    'a52b808db406397e13f93ffdc37c9c4ca6411937e90e343edc47817a10fe9a0c'
 )
 
 prepare() {
@@ -68,19 +56,6 @@ prepare() {
     patch -Np1 --fuzz=0 -i "$srcdir/0001-bound-ohci-transfers-and-gip-headers.patch"
     patch -Np1 --fuzz=0 -i "$srcdir/0002-wait-for-wireless-association.patch"
     patch -Np1 --fuzz=0 -i "$srcdir/0003-decode-gip-share-button.patch"
-
-    {
-        local root
-        for root in 2 3; do
-            printf 'static const unsigned char digicert_g%s[] = {\n' "$root"
-            od -An -v -t x1 "$srcdir/DigiCertGlobalRootG$root.crt" | sed -E 's/([[:xdigit:]]{2})/0x\1,/g'
-            printf '};\n'
-        done
-    } > "$srcdir/firmware-roots.h"
-
-    # The CAB decoder's stdio backend uses 32-bit fseek/ftell on Xbox.
-    install -d "$srcdir/mspack-compat/sys"
-    printf '#pragma once\ntypedef long off_t;\n' > "$srcdir/mspack-compat/sys/types.h"
 }
 
 build() {
@@ -101,16 +76,8 @@ build() {
     done
     llvm-lib "-out:$srcdir/xbox-wireless.lib" "${objects[@]}"
 
-    local mspack="$srcdir/libmspack-$_mspack_version/mspack"
-    objects=()
-    for source_file in "$srcdir/"{xbox-wireless-firmware,firmware-download}.c \
-        "$mspack/"{cabd,lzxd,mszipd,qtmd,system}.c; do
-        object="$srcdir/${source_file##*/}.obj"
-        nxdk-cc -O2 -I"$mspack" -I"$srcdir/mspack-compat" -I"$prefix/include" -I"$prefix/include/lwip" \
-            -c "$source_file" -o "$object"
-        objects+=("$object")
-    done
-    llvm-lib "-out:$srcdir/xbox-wireless-firmware.lib" "${objects[@]}"
+    nxdk-cc -O2 -I"$prefix/include" -c "$srcdir/xbox-wireless-firmware.c" -o "$srcdir/xbox-wireless-firmware.obj"
+    llvm-lib "-out:$srcdir/xbox-wireless-firmware.lib" "$srcdir/xbox-wireless-firmware.obj"
 }
 
 check() {
@@ -136,7 +103,6 @@ package() {
     install -Dm644 "$srcdir/xbox-wireless-firmware.h" "$prefix/include/xbox-wireless-firmware.h"
     install -Dm644 LICENSE "$prefix/share/licenses/$pkgname/GPL-3.0.txt"
     install -Dm644 third_party/micro-ecc/LICENSE.txt "$prefix/share/licenses/$pkgname/micro-ecc.txt"
-    install -Dm644 "$srcdir/libmspack-$_mspack_version/COPYING.LIB" "$prefix/share/licenses/$pkgname/LGPL-2.1.txt"
     install -d "$prefix/lib/pkgconfig"
     cat > "$prefix/lib/pkgconfig/$pkgname.pc" <<EOF
 prefix=\${pcfiledir}/../..
@@ -158,7 +124,7 @@ includedir=\${prefix}/include
 Name: Xbox Wireless Firmware
 Description: On-demand download of the slim Xbox Wireless Adapter firmware
 Version: $pkgver
-Requires: openssl lwip
+Requires: driver-firmware
 Libs: \${libdir}/xbox-wireless-firmware.lib
 Cflags: -I\${includedir}
 EOF
