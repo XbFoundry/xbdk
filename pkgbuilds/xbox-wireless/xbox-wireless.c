@@ -44,6 +44,7 @@ struct xa_usb {
 static struct xa_usb *adapter;
 static UTR_T *retired;
 static bool registered;
+static unsigned next_connection_id;
 static const char *image_path;
 static char message[160];
 int xa_debug;
@@ -186,14 +187,14 @@ int xa_usb_bulk_out(struct xa_usb *usb, u8 endpoint, const void *data, int lengt
     return 0;
 }
 
-static XboxWirelessGamepad *gamepad_state(struct gip_client *gip)
+static XboxWirelessGamepad *gamepad_state(const struct xa_client *client)
 {
-    return &gip->xc->dongle->mt.usb->pads[gip->xc->wcid - 1];
+    return &client->dongle->mt.usb->pads[client->wcid - 1];
 }
 
 static void gamepad_ready(struct gip_client *gip)
 {
-    XboxWirelessGamepad *pad = gamepad_state(gip);
+    XboxWirelessGamepad *pad = gamepad_state(gip->xc);
     pad->vendor = gip->vendor;
     pad->product = gip->product;
     pad->authenticated = true;
@@ -201,7 +202,7 @@ static void gamepad_ready(struct gip_client *gip)
 
 static void gamepad_input(struct gip_client *gip, const struct gip_gamepad_state *state)
 {
-    XboxWirelessGamepad *pad = gamepad_state(gip);
+    XboxWirelessGamepad *pad = gamepad_state(gip->xc);
     pad->vendor = gip->vendor;
     pad->product = gip->product;
     pad->buttons = state->buttons;
@@ -219,23 +220,26 @@ static void gamepad_input(struct gip_client *gip, const struct gip_gamepad_state
 
 static void gamepad_gone(struct gip_client *gip)
 {
-    *gamepad_state(gip) = (XboxWirelessGamepad){0};
+    XboxWirelessGamepad *pad = gamepad_state(gip->xc);
+    // GIP can turn off while its radio slot is still associated.
+    *pad = (XboxWirelessGamepad){.connection_id = pad->connection_id};
 }
 
 static const struct gip_ops gamepad_ops = {gamepad_ready, gamepad_input, gamepad_gone};
 
 static void client_added(struct xa_client *client)
 {
+    if (++next_connection_id == 0) {
+        ++next_connection_id;
+    }
+    *gamepad_state(client) = (XboxWirelessGamepad){.connection_id = next_connection_id};
     client->priv = gip_client_new(client, &gamepad_ops, NULL);
 }
 
 static void client_removed(struct xa_client *client)
 {
-    struct gip_client *gip = client->priv;
-    if (gip) {
-        gamepad_gone(gip);
-        gip_client_free(gip);
-    }
+    gip_client_free(client->priv);
+    *gamepad_state(client) = (XboxWirelessGamepad){0};
 }
 
 static void client_data(struct xa_client *client, const u8 *data, int length)

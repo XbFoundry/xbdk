@@ -8,6 +8,12 @@ An application registers the driver using `xbox-wireless.h`, calls its poll
 function on the USB host thread, and reads gamepad slots by index. Call
 `xbox_wireless_stop()` before shutting down the USB host to turn off the adapter.
 
+SDL titles can expose authenticated slots through `SDL_AttachVirtualJoystick()`.
+Track each slot's `connection_id` and detach its virtual gamepad when the slot
+disappears, loses authentication, or changes ID. Check the ID again under the
+USB host lock before sending rumble, since a replacement controller can reuse
+the same slot.
+
 The package uses the portable radio and GIP core from
 [Jacckii/Xbox360-Series-Controllers-Native](https://github.com/Jacckii/Xbox360-Series-Controllers-Native/tree/7e533d7cff16b92d5271cea645a52d5092070864/core),
 which ports [xone](https://github.com/medusalix/xone). The package includes the

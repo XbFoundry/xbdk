@@ -43,6 +43,7 @@ typedef struct XboxWirelessGamepad {
     bool share;
     bool authenticated;
     unsigned reports;
+    unsigned connection_id; // Nonzero for the lifetime of this radio association.
 } XboxWirelessGamepad;
 
 typedef struct XboxWirelessDiagnostics {
@@ -66,6 +67,7 @@ XboxWirelessStatus xbox_wireless_status(void);
 const char *xbox_wireless_message(void);
 // Counters cover the adapter's current USB connection and survive pairing timeouts.
 bool xbox_wireless_diagnostics(XboxWirelessDiagnostics *diagnostics);
+// The same slot may return a different connection_id after reassociation.
 bool xbox_wireless_read(unsigned slot, XboxWirelessGamepad *state);
 // Motor intensities are percentages in the order left, right, LT, RT.
 bool xbox_wireless_rumble(unsigned slot, uint8_t left, uint8_t right, uint8_t lt, uint8_t rt);
