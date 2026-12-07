@@ -74,6 +74,10 @@ enum {
     EVT_CONFIRM_REQUEST = 0x33,
     EVT_PAIRING_COMPLETE = 0x36,
 
+    HCI_PAGE_TIMEOUT = 0x04,
+    PAGE_SCAN_R2 = 2,
+    TRACE_VERSION = 11,
+
     L2CAP_SIGNAL = 1,
     L2CAP_PSM_SDP = 1,
     L2CAP_PSM_CONTROL = 0x11,
@@ -186,6 +190,7 @@ typedef struct BluetoothLink {
     bool bonding;
     bool have_key;
     bool outgoing;
+    bool retried_pairing_page;
     bool accepting;
     bool peer_reconnect;
     bool open_interrupt_after_control;
@@ -195,6 +200,7 @@ typedef struct BluetoothLink {
     bool peer_hid_disconnecting;
     bool closing;
     bool used;
+    bool resolve_name;
     uint8_t key[BT_LINK_KEY_SIZE];
 } BluetoothLink;
 
@@ -205,6 +211,7 @@ typedef struct Candidate {
     uint16_t vendor_id;
     uint16_t product_id;
     uint16_t version;
+    bool complete_name;
 } Candidate;
 
 typedef struct BluetoothHost {
@@ -361,7 +368,7 @@ static void trace_title(void)
             }
             *separator = '\\';
         }
-        trace("title %.80s (Bluetooth trace v10)", title);
+        trace("title %.80s (Bluetooth trace v%u)", title, (unsigned)TRACE_VERSION);
     }
 }
 
@@ -464,7 +471,7 @@ static bool rotate_trace(void)
         DeleteFileA(marker);
         return false;
     }
-    trace("capture continued from reconnect.prev.log (Bluetooth trace v10)");
+    trace("capture continued from reconnect.prev.log (Bluetooth trace v%u)", (unsigned)TRACE_VERSION);
     trace_radio(host.radio);
     trace_bonds();
     return true;
@@ -617,6 +624,20 @@ static bool has_negotiating_link(void)
     return false;
 }
 
+static void page_gamepad(BluetoothLink *link, uint8_t page_scan, uint16_t clock)
+{
+    link->outgoing = true;
+    uint8_t data[13] = {0};
+    memcpy(data, link->state.address, BT_ADDRESS_SIZE);
+    set16(data + 6, 0xcc18);
+    data[8] = page_scan;
+    set16(data + 10, clock);
+    data[12] = 1; // Allow role switch.
+    trace("outbound page " TRACE_PEER " pairing=%u repetition=%u clock=%s", TRACE_SUFFIX(link->state.address),
+          (unsigned)link->bonding, (unsigned)page_scan, clock & 0x8000 ? "from inquiry" : "unknown");
+    enqueue_command(HCI_CREATE_CONNECTION, data, sizeof(data));
+}
+
 static bool connect_gamepad(const uint8_t *address, uint8_t page_scan, uint16_t clock, bool bonding)
 {
     // Finish the current page before issuing another Create Connection command.
@@ -631,15 +652,7 @@ static bool connect_gamepad(const uint8_t *address, uint8_t page_scan, uint16_t 
         return false;
     }
     cancel_inquiry();
-    link->outgoing = true;
-    uint8_t data[13] = {0};
-    memcpy(data, address, BT_ADDRESS_SIZE);
-    set16(data + 6, 0xcc18); // Basic Rate DM/DH packet types.
-    data[8] = page_scan;
-    set16(data + 10, clock);
-    data[12] = 1; // Allow role switch.
-    trace("outbound page " TRACE_PEER " pairing=%u", TRACE_SUFFIX(address), (unsigned)bonding);
-    enqueue_command(HCI_CREATE_CONNECTION, data, sizeof(data));
+    page_gamepad(link, page_scan, clock);
     return true;
 }
 
@@ -668,7 +681,10 @@ static void read_advertisement(Candidate *candidate, const uint8_t *data, size_t
     while (length > 1 && data[0] && data[0] < length) {
         const size_t field_size = data[0] + 1u;
         if (data[1] == 0x09) { // Complete Local Name
-            copy_name(candidate->device.name, data + 2, field_size - 2);
+            if (field_size > 2 && data[2]) {
+                copy_name(candidate->device.name, data + 2, field_size - 2);
+                candidate->complete_name = true;
+            }
         } else if (data[1] == 0x08 && !candidate->device.name[0]) { // Shortened Local Name
             copy_name(candidate->device.name, data + 2, field_size - 2);
         } else if (data[1] == 0x10 && field_size == 10 && get16(data + 2) == 2) { // Device ID, USB vendor namespace
@@ -705,7 +721,7 @@ static void inquiry_result(const uint8_t *data, size_t length, uint8_t event)
             memset(candidate, 0, sizeof(*candidate));
             memcpy(candidate->device.address, result, BT_ADDRESS_SIZE);
         }
-        candidate->page_scan = result[6];
+        candidate->page_scan = result[6] <= PAGE_SCAN_R2 ? result[6] : PAGE_SCAN_R2;
         candidate->clock = get16(result + class_offset + 3) | 0x8000;
         if (event == EVT_EXTENDED_INQUIRY_RESULT) {
             read_advertisement(candidate, result + 14, 240);
@@ -868,6 +884,7 @@ static uint16_t local_cid_for_psm(uint16_t psm)
 static void process_signal(BluetoothLink *link, uint8_t code, uint8_t id, const uint8_t *data, size_t length)
 {
     trace("L2CAP RX " TRACE_PEER " code=%02x id=%u", TRACE_SUFFIX(link->state.address), (unsigned)code, (unsigned)id);
+    const bool hid_was_ready = link_ready(link);
     const bool control_was_ready = channel_ready(&link->channels[0]);
     switch (code) {
     case L2CAP_CONNECT_REQUEST:
@@ -1017,6 +1034,9 @@ static void process_signal(BluetoothLink *link, uint8_t code, uint8_t id, const 
             // Give a pad that opened control time to open interrupt too.
             link->initiate_hid_at = GetTickCount() + HID_RECONNECT_GRACE_MS;
         }
+    }
+    if (!hid_was_ready && link_ready(link)) {
+        trace("HID channels ready " TRACE_PEER, TRACE_SUFFIX(link->state.address));
     }
 }
 
@@ -1230,21 +1250,32 @@ static void connection_request(const uint8_t *data)
     enqueue_command(link ? HCI_ACCEPT_CONNECTION : HCI_REJECT_CONNECTION, reply, sizeof(reply));
 }
 
-static void page_failed(BluetoothLink *link)
+static void page_failed(BluetoothLink *link, uint8_t status)
 {
     if (link->outgoing && link->accepting) {
         // The outbound attempt may fail independently of the accepted page.
         link->outgoing = false;
         link->deadline = GetTickCount() + PAGE_COLLISION_TIMEOUT_MS;
-    } else {
-        // A radio may suspend page scanning while paging. Leave a quiet gap
-        // before the next outbound attempt so saved pads can page us.
-        if (link->outgoing) {
-            const DWORD now = GetTickCount();
-            host.next_reconnect = now + (due(now, host.reconnect_startup_end) ? RECONNECT_IDLE_MS : RECONNECT_INTERVAL_MS);
-        }
-        forget_link(link);
+        return;
     }
+    if (link->bonding && !host.disconnecting && !link->retried_pairing_page && status == HCI_PAGE_TIMEOUT) {
+        // The discovery clock estimate can age while a user picks a device.
+        // Retry once without it and allow for a slower page scan interval.
+        link->retried_pairing_page = true;
+        link->deadline = GetTickCount() + NEGOTIATION_MS;
+        trace("retry pairing page " TRACE_PEER " without inquiry clock", TRACE_SUFFIX(link->state.address));
+        page_gamepad(link, PAGE_SCAN_R2, 0);
+        return;
+    }
+    if (link->bonding && !host.disconnecting) {
+        record_error(status == HCI_PAGE_TIMEOUT ? "Bluetooth page timed out" : "Bluetooth connection", status);
+    }
+    // Leave time for incoming pages between automatic reconnect attempts.
+    if (link->outgoing) {
+        const DWORD now = GetTickCount();
+        host.next_reconnect = now + (due(now, host.reconnect_startup_end) ? RECONNECT_IDLE_MS : RECONNECT_INTERVAL_MS);
+    }
+    forget_link(link);
 }
 
 static void authenticate_link(BluetoothLink *link)
@@ -1263,10 +1294,7 @@ static void connection_complete(const uint8_t *data)
           (unsigned)data[0], (unsigned)data[10]);
     if (data[0]) {
         if (link && link->handle == UINT16_MAX) {
-            if (link->bonding) {
-                record_error("Bluetooth connection", data[0]);
-            }
-            page_failed(link);
+            page_failed(link, data[0]);
         }
     } else if (link && link->handle == UINT16_MAX && data[9] == 1 && !host.disconnecting) {
         link->handle = get16(data + 1) & 0xfff;
@@ -1366,7 +1394,7 @@ static void enable_link(BluetoothLink *link)
     commit_link_key(link);
     // Older bonds may only have a shortened inquiry name. Resolve the full
     // name after authentication so SDL can identify the restored HID device.
-    if (!link->state.vendor_id || !link->state.name[0]) {
+    if (link->resolve_name || !link->state.vendor_id || !link->state.name[0]) {
         uint8_t name_request[10] = {0};
         memcpy(name_request, link->state.address, BT_ADDRESS_SIZE);
         name_request[6] = 1;
@@ -1411,8 +1439,8 @@ static void authentication_complete(BluetoothLink *link, const uint8_t *data)
 
 static bool trace_hci_command(uint16_t opcode)
 {
-    return opcode == HCI_ACCEPT_CONNECTION || opcode == HCI_LINK_KEY_REPLY ||
-           opcode == HCI_AUTHENTICATION || opcode == HCI_ENCRYPT;
+    return opcode == HCI_CREATE_CONNECTION || opcode == HCI_ACCEPT_CONNECTION || opcode == HCI_LINK_KEY_REPLY ||
+           opcode == HCI_AUTHENTICATION || opcode == HCI_ENCRYPT || opcode == HCI_REMOTE_NAME;
 }
 
 static void configure_adapter(void)
@@ -1537,7 +1565,7 @@ static void command_complete(uint16_t opcode, const uint8_t *data, size_t length
             for (unsigned i = 0; i < XBOX_BT_GAMEPAD_SLOTS; ++i) {
                 BluetoothLink *link = &host.links[i];
                 if (link->used && link->outgoing && link->handle == UINT16_MAX) {
-                    page_failed(link);
+                    page_failed(link, data[0]);
                 }
             }
         }
@@ -1684,7 +1712,8 @@ static void receive_event(const uint8_t *packet, size_t length)
         break;
     case EVT_DISCONNECTION_COMPLETE:
         if (length == 4 && !data[0] && (link = link_from_handle(get16(data + 1)))) {
-            trace("disconnected " TRACE_PEER " reason=%02x", TRACE_SUFFIX(link->state.address), (unsigned)data[3]);
+            trace("disconnected " TRACE_PEER " reason=%02x encrypted=%u reports=%u", TRACE_SUFFIX(link->state.address),
+                  (unsigned)data[3], (unsigned)link->encrypted, link->state.reports);
             forget_link(link);
         }
         break;
@@ -1694,14 +1723,21 @@ static void receive_event(const uint8_t *packet, size_t length)
         }
         break;
     case EVT_REMOTE_NAME:
-        if (length > 7 && !data[0] && (link = link_from_address(data + 1)) && !link->closing && data[7]) {
+        if (length < 7 || !(link = link_from_address(data + 1)) || link->closing) {
+            break;
+        }
+        if (length > 7 && !data[0] && data[7]) {
             copy_name(link->state.name, data + 7, length - 7);
+            trace("remote name " TRACE_PEER " %.47s", TRACE_SUFFIX(link->state.address), link->state.name);
             const BluetoothBond *bond = bt_bonds_find(&host.bonds, link->state.address);
             if (link->encrypted && bond && strcmp(bond->name, link->state.name)) {
                 BluetoothBond named = *bond;
                 memcpy(named.name, link->state.name, sizeof(named.name));
                 bt_bonds_save(&host.bonds, &named);
             }
+        } else {
+            trace("remote name " TRACE_PEER " unavailable status=%02x", TRACE_SUFFIX(link->state.address),
+                  (unsigned)data[0]);
         }
         break;
     case EVT_ENCRYPTION_CHANGE:
@@ -1780,7 +1816,7 @@ static void schedule_reconnect(DWORD now)
     if (host.reconnect_requested) {
         host.reconnect_requested = false;
         if (bt_bonds_find(&host.bonds, host.reconnect_address) &&
-            connect_gamepad(host.reconnect_address, 2, 0, false)) {
+            connect_gamepad(host.reconnect_address, PAGE_SCAN_R2, 0, false)) {
             return;
         }
     }
@@ -1797,7 +1833,7 @@ static void schedule_reconnect(DWORD now)
             host.reconnect_index = host.bonds.count;
         }
         const BluetoothBond *bond = &host.bonds.entries[--host.reconnect_index];
-        if (!bond_pages_host(bond) && connect_gamepad(bond->address, 2, 0, false)) {
+        if (!bond_pages_host(bond) && connect_gamepad(bond->address, PAGE_SCAN_R2, 0, false)) {
             return;
         }
     }
@@ -2118,6 +2154,12 @@ bool xbox_bt_gamepads_candidate(unsigned index, XboxBluetoothDevice *device)
         return false;
     }
     *device = host.candidates[index].device;
+    if (!device->name[0]) {
+        const BluetoothBond *bond = bt_bonds_find(&host.bonds, device->address);
+        if (bond) {
+            memcpy(device->name, bond->name, sizeof(device->name));
+        }
+    }
     return true;
 }
 
@@ -2131,9 +2173,13 @@ bool xbox_bt_gamepads_pair(const uint8_t address[XBOX_BT_ADDRESS_SIZE])
         return false;
     }
     BluetoothLink *link = link_from_address(address);
+    link->resolve_name = !candidate->complete_name;
     if (candidate->device.name[0]) {
         memcpy(link->state.name, candidate->device.name, sizeof(link->state.name));
     }
+    trace("selected " TRACE_PEER " %04x:%04x inquiry name=%.47s (%s)", TRACE_SUFFIX(address),
+          (unsigned)candidate->vendor_id, (unsigned)candidate->product_id, candidate->device.name,
+          candidate->complete_name ? "complete" : candidate->device.name[0] ? "short" : "missing");
     if (candidate->vendor_id && candidate->product_id) {
         link->state.vendor_id = candidate->vendor_id;
         link->state.product_id = candidate->product_id;

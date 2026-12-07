@@ -221,10 +221,14 @@ static void show_devices(void)
         return;
     }
     const unsigned current = selected < count ? selected : count - 1;
-    if (page == SAVED && !notice) {
+    if (!notice) {
         XboxBluetoothDevice device;
         if (read_device(current, &device)) {
-            pb_printat(6, LEFT_MARGIN, "%s", saved_connection_text(&device));
+            if (page == SAVED) {
+                pb_printat(6, LEFT_MARGIN, "%s", saved_connection_text(&device));
+            } else if (strlen(device.name) > 19) {
+                pb_printat(6, LEFT_MARGIN, "%.38s", device.name);
+            }
         }
     }
     const unsigned first = current / DEVICES_PER_PAGE * DEVICES_PER_PAGE;
