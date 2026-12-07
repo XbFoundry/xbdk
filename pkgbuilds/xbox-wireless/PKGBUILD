@@ -2,7 +2,7 @@
 
 pkgname=xbox-wireless
 pkgver=0.r7e533d7
-pkgrel=2
+pkgrel=1
 pkgdesc='Xbox Wireless Adapter radio and gamepad driver for the original Xbox'
 arch=('xbox')
 url='https://github.com/Jacckii/Xbox360-Series-Controllers-Native'
@@ -11,7 +11,7 @@ license=(
     'BSD-2-Clause'
 )
 depends=(
-    'libusbohci>=0.r24.6a0c5fe-5'
+    'libusbohci>=0.r24.6a0c5fe-4'
     'driver-firmware'
     'openssl'
 )

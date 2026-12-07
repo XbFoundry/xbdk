@@ -2,7 +2,7 @@
 
 pkgname=sdl
 pkgver=3.4.20
-pkgrel=13
+pkgrel=8
 pkgdesc='Cross-platform multimedia library for graphics, audio, and input'
 arch=('xbox')
 url='https://github.com/libsdl-org/SDL'
@@ -10,7 +10,7 @@ license=(
     'MIT'
     'Zlib'
 )
-depends=('libusbohci>=0.r24.6a0c5fe-11')
+depends=('libusbohci>=0.r24.6a0c5fe-4')
 makedepends=(
     'xbdk'
     'clang'

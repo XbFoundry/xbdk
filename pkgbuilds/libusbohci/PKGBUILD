@@ -2,7 +2,7 @@
 
 pkgname=libusbohci
 pkgver=0.r24.6a0c5fe
-pkgrel=19
+pkgrel=4
 pkgdesc='USB host library with the Xbox OHCI and XID integration'
 arch=('xbox')
 url='https://github.com/XboxDev/libusbohci'
