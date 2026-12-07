@@ -53,6 +53,10 @@ static DWORD WINAPI download_firmware(LPVOID userdata)
         network_result = nxNetInit(NULL);
     }
     if (network_result) {
+        if (network_result == -2) {
+            // The interface is up and DHCP is still running.
+            network_result = 0;
+        }
         return XBDK_FIRMWARE_NETWORK_ERROR;
     }
     const DriverFirmwareCallbacks callbacks = {.approve = approved, .progress = update_progress};
