@@ -68,13 +68,13 @@ check gyro axes, tilt it to check the accelerometer, and swipe the touchpads
 to move the contact markers. The left and right Triton trigger-click counts
 increase on each digital click and reset when you select another controller.
 
-| Button | Output test |
-| ------ | ----------- |
-| South (A on Xbox, Cross on DualSense) | Body rumble |
+| Button                                           | Output test                                                                                                       |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| South (A on Xbox, Cross on DualSense)            | Body rumble                                                                                                       |
 | East (B on Xbox and Triton, Circle on DualSense) | Xbox impulse trigger rumble, DualSense adaptive trigger vibration while pulled, or toggle Triton trigger feedback |
-| West (X on Xbox, Square on DualSense) | Cycle light bar color, toggle the Switch Pro Home LED, or change player LEDs |
-| Back + West | Change player LEDs on controllers with both types of LED |
-| North (Y on Xbox, Triangle on DualSense) | DualSense adaptive trigger resistance or Triton left trackpad pulse |
+| West (X on Xbox, Square on DualSense)            | Cycle light bar color, toggle the Switch Pro Home LED, or change player LEDs                                      |
+| Back + West                                      | Change player LEDs on controllers with both types of LED                                                          |
+| North (Y on Xbox, Triangle on DualSense)         | DualSense adaptive trigger resistance or Triton left trackpad pulse                                               |
 
 With Triton trigger feedback enabled, pulling either trigger to about 90% of
 its travel pulses the matching grip motor. Release the trigger below about

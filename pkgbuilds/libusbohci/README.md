@@ -58,12 +58,17 @@ The sample shows **Session only** if storage is unavailable.
 These results are from an original Xbox running the XBDK samples. USB IDs
 are included where they were captured on the console.
 
-| Adapter | USB VID:PID | Pairing | Reconnect | Caveat |
-| ------- | ----------- | ------- | --------- | ------ |
-| [Belkin F8T016 Mini Bluetooth Adapter](https://www.amazon.com/dp/B001E96JBK) | `050d:016a` | Works | Works | Tested with DualSense and Switch Pro. |
-| [ASUS USB-BT500](https://www.amazon.com/dp/B08DFBNG7F) | `0b05:190e` | Works | Works with firmware | Pairing worked from ROM. Reconnect with DualSense and Switch Pro, including across XBEs, required the RTL8761BU firmware described below. |
-| [Plugable USB-BT4LE](https://www.amazon.com/dp/B009ZIILLI) | Unrecorded | Unavailable in testing | Unavailable in testing | Plugable advertises Bluetooth Classic and LE. The cause of the console failure is unresolved. |
-| [ASUS USB-BT400](https://www.amazon.com/dp/B00DJ83070) | Unrecorded | Unavailable in testing | Unavailable in testing | ASUS describes this as a dual-mode adapter. The cause of the console failure is unresolved. |
+| Adapter                     | USB VID:PID | Pairing         | Reconnect           | Caveat                                               |
+| --------------------------- | ----------- | --------------- | ------------------- | ---------------------------------------------------- |
+| [Belkin F8T016][f8t016]     | `050d:016a` | Works           | Works               | Tested with DualSense and Switch Pro.                |
+| [ASUS USB-BT500][bt500]     | `0b05:190e` | Works from ROM  | Works with firmware | Reconnect across XBEs required RTL8761BU firmware.   |
+| [Plugable USB-BT4LE][bt4le] | `0a5c:21e8` | Awaiting retest | Awaiting retest     | Enumerated at full speed. Earlier build skipped HCI. |
+| [ASUS USB-BT400][bt400]     | `0b05:17cb` | Awaiting retest | Awaiting retest     | Enumerated at full speed. Earlier build skipped HCI. |
+
+[f8t016]: https://www.amazon.com/dp/B001E96JBK
+[bt500]: https://www.amazon.com/dp/B08DFBNG7F
+[bt4le]: https://www.amazon.com/dp/B009ZIILLI
+[bt400]: https://www.amazon.com/dp/B00DJ83070
 
 Bluetooth Classic support describes the radio's capabilities. XBDK also
 needs to recognize its USB HCI interface. If **bluetooth_gamepad** stays on
