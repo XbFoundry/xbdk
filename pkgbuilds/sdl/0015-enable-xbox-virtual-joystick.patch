@@ -1,0 +1,15 @@
+Subject: Enable the configured virtual joystick driver on Xbox
+
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -1469,6 +1469,10 @@
+   if(SDL_HIDAPI_DISABLED)
+     sdl_compile_definitions(PRIVATE SDL_HIDAPI_DISABLED=1)
+   endif()
++  # Xbox uses a fixed SDL_build_config.h, so pass the CMake choice explicitly.
++  if(SDL_JOYSTICK_VIRTUAL)
++    sdl_compile_definitions(PRIVATE SDL_JOYSTICK_VIRTUAL=1)
++  endif()
+   set(HAVE_SDL_JOYSTICK TRUE)
+   set(HAVE_SDL_FILESYSTEM TRUE)
+   set(HAVE_SDL_FSOPS TRUE)

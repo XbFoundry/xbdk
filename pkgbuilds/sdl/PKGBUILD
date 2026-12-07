@@ -45,6 +45,7 @@ _patches=(
     '0012-report-initial-joystick-state.patch'
     '0013-fix-steam-puck-reconnect.patch'
     '0014-add-xbox-bluetooth-gamepads.patch'
+    '0015-enable-xbox-virtual-joystick.patch'
 )
 source=(
     "https://github.com/libsdl-org/SDL/releases/download/release-$pkgver/SDL3-$pkgver.tar.gz"
@@ -69,6 +70,7 @@ sha256sums=(
     '4b55df04425bfb510cd0912471f2683c0e0e27dcc560704f2d293ef6874be1b9'
     'f1814a0e6e7364f9af3bb5b5346546f52c56c260b6636b2aeecdf8aafafb568b'
     '388935ff9d45d185797b03bcdbdab41d98d7a6a15dd575dc1f1936ae17496682'
+    '2e04ecf3c43a9ed44c7934a684361b059281fcc485e4766d362515fa0678beef'
     '636cacc53be2f1f46a7c45aa6907a0047415718ef195a0778bc1fe4ba469c12a'
 )
 
