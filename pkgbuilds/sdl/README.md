@@ -114,6 +114,9 @@ buttons, axes, and device-specific reports such as rumble and battery level.
 The Bluetooth sample can also display raw input reports. Bluetooth LE
 gamepad input is still pending.
 
+See the [tested USB Bluetooth adapters](../libusbohci/README.md#tested-usb-bluetooth-adapters)
+for console results and firmware requirements.
+
 Call `SDL_PrepareXboxBluetoothForTitleLaunch()` before switching XBEs to give
 the controllers time to close the existing radio links. The sample launcher
 and bundled samples already do this.

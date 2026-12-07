@@ -53,6 +53,28 @@ devices and also periodically pages Xbox controllers. Two snapshots retain
 the last complete copy after an interrupted write.
 The sample shows **Session only** if storage is unavailable.
 
+### Tested USB Bluetooth adapters
+
+These results are from an original Xbox running the XBDK samples. USB IDs
+are included where they were captured on the console.
+
+| Adapter | USB VID:PID | Pairing | Reconnect | Caveat |
+| ------- | ----------- | ------- | --------- | ------ |
+| [Belkin F8T016 Mini Bluetooth Adapter](https://www.amazon.com/dp/B001E96JBK) | `050d:016a` | Works | Works | Tested with DualSense and Switch Pro. |
+| [ASUS USB-BT500](https://www.amazon.com/dp/B08DFBNG7F) | `0b05:190e` | Works | Works with firmware | Pairing worked from ROM. Reconnect with DualSense and Switch Pro, including across XBEs, required the RTL8761BU firmware described below. |
+| [Plugable USB-BT4LE](https://www.amazon.com/dp/B009ZIILLI) | Unrecorded | Unavailable in testing | Unavailable in testing | Plugable advertises Bluetooth Classic and LE. The cause of the console failure is unresolved. |
+| [ASUS USB-BT400](https://www.amazon.com/dp/B00DJ83070) | Unrecorded | Unavailable in testing | Unavailable in testing | ASUS describes this as a dual-mode adapter. The cause of the console failure is unresolved. |
+
+Bluetooth Classic support describes the radio's capabilities. XBDK also
+needs to recognize its USB HCI interface. If **bluetooth_gamepad** stays on
+**Connect a USB Bluetooth Classic adapter**, plug the adapter in while the
+**usb** sample is open. Record whether it shows a USB VID:PID and a Bluetooth
+HCI version. Those readouts distinguish USB enumeration from Bluetooth
+driver initialization. [Plugable specifications](https://plugable.com/products/usb-bt4le)
+· [ASUS USB-BT400 specifications](https://www.asus.com/sa-en/networking-iot-servers/wireless-adapters/all-series/usbbt400/)
+
+### RTL8761BU firmware
+
 When an RTL8761BU radio such as the ASUS USB-BT500 needs firmware, press
 **RB** (**Black** on an original Xbox controller) on the Bluetooth Gamepads
 input screen to download and install it.
@@ -65,6 +87,8 @@ and [`rtl8761bu_config.bin`](https://gitlab.com/kernel-firmware/linux-firmware/-
 in `E:\xbdk\drivers`.
 The driver loads the matching patch into adapter RAM before enabling
 connections. Without the firmware file the radio runs from its built-in ROM.
+
+### Reconnect capture
 
 In **bluetooth_gamepad**, press **Menu** on the input screen to start or
 stop a reconnect capture. The capture follows the adapter across XBDK
