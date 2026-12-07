@@ -56,7 +56,16 @@ RUN useradd --create-home packager \
     && printf '%s\n' '[options]' 'Architecture = xbox' 'SigLevel = Never' \
         '[xbox]' 'Server = file:///build/repository' > /tmp/pacman-xbox.conf \
     && bash scripts/xbdk-pacman.sh /packages /tmp/pacman-xbox.conf -Sy --noconfirm \
-        xbdk cxxmcp driver-firmware jitterentropy libusbohci lwip openssl sdl_image sdl_ttf xbox-wireless
+        xbdk \
+        cxxmcp \
+        driver-firmware \
+        jitterentropy \
+        libusbohci \
+        lwip \
+        openssl \
+        sdl_image \
+        sdl_ttf \
+        xbox-wireless
 
 FROM scratch AS xbox-packages
 COPY --from=xbox-package-builder /packages/opt/xbfoundry/xbox/ /
