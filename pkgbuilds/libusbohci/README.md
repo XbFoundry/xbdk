@@ -58,12 +58,12 @@ The sample shows **Session only** if storage is unavailable.
 These results are from an original Xbox running the XBDK samples. USB IDs
 are included where they were captured on the console.
 
-| Adapter                     | USB VID:PID | DualSense and Switch Pro           | Xbox One controller                                           |
-| --------------------------- | ----------- | ---------------------------------- | ------------------------------------------------------------- |
-| [Belkin F8T016][f8t016]     | `050d:016a` | Pair and reconnect                 | Works                                                         |
-| [ASUS USB-BT500][bt500]     | `0b05:190e` | Reconnect needs RTL8761BU firmware | Works. The first input reports can take longer after pairing. |
-| [Plugable USB-BT4LE][bt4le] | `0a5c:21e8` | Pair and reconnect                 | A bond was saved once. Input and reconnect failed.            |
-| [ASUS USB-BT400][bt400]     | `0b05:17cb` | Pair and reconnect                 | Pairing failed.                                               |
+| Adapter                     | USB VID:PID | DualSense and Switch Pro           | Xbox One controller                                |
+| --------------------------- | ----------- | ---------------------------------- | -------------------------------------------------- |
+| [Belkin F8T016][f8t016]     | `050d:016a` | Pair and reconnect                 | Works                                              |
+| [ASUS USB-BT500][bt500]     | `0b05:190e` | Reconnect needs RTL8761BU firmware | Works                                              |
+| [Plugable USB-BT4LE][bt4le] | `0a5c:21e8` | Pair and reconnect                 | A bond was saved once. Input and reconnect failed. |
+| [ASUS USB-BT400][bt400]     | `0b05:17cb` | Pair and reconnect                 | Pairing failed.                                    |
 
 [f8t016]: https://www.amazon.com/dp/B001E96JBK
 [bt500]: https://www.amazon.com/dp/B08DFBNG7F
