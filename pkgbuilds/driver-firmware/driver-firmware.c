@@ -65,7 +65,7 @@ static const FirmwareImage realtek_images[] = {
 
 static const FirmwarePackage packages[] = {
     [XBDK_FIRMWARE_XBOX_WIRELESS] = {
-        .release = {.version = "1.0.46.1",
+        .release = {.version = "1.0.46.1", // NOSONAR(c:S1313): Dotted Microsoft firmware version.
                     .url = "https://" MICROSOFT_HOST MICROSOFT_CAB,
                     .terms_url = "https://www.microsoft.com/en-us/legal/terms-of-use",
                     .filename = NXDK_XBOX_WIRELESS_FIRMWARE},
