@@ -7,6 +7,7 @@
 
 #ifdef XBDK_SAMPLE_BUNDLE
 #include "gamepads.h"
+#include <SDL3/SDL_xbox.h>
 #include <hal/debug.h>
 #include <handleapi.h>
 #include <nxdk/path.h>
@@ -33,6 +34,7 @@ static inline void sampleReturnToLauncher(void)
     size_t rootLength = (size_t)(rootEnd - path);
     if (rootLength + sizeof(launcher) <= sizeof(path)) {
         memcpy(path + rootLength, launcher, sizeof(launcher));
+        SDL_PrepareXboxBluetoothForTitleLaunch();
         nxQuit(NX_QUIT_LAUNCH_XBE, path);
     }
 }

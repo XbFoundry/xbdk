@@ -1,0 +1,178 @@
+Subject: Enable the Bluetooth Classic HID host on Xbox
+
+--- a/include/SDL3/SDL_xbox.h
++++ b/include/SDL3/SDL_xbox.h
+@@ -16,6 +16,27 @@ extern "C" {
+ 
+ typedef void (SDLCALL *SDL_XboxUSBInputCallback)(void);
+ 
++/**
++ * Enable the built-in Bluetooth Classic gamepad host (default "1").
++ * Set this to "0" before SDL initializes USB if the application owns HCI.
++ */
++#define SDL_HINT_XBOX_BLUETOOTH_GAMEPADS "SDL_XBOX_BLUETOOTH_GAMEPADS"
++
++/**
++ * Acquire or release the shared USB input lock. An SDL title accessing the
++ * SDK's native USB or Bluetooth APIs can use this pair after initializing
++ * controller support. Release the lock before pumping SDL events.
++ */
++extern SDL_DECLSPEC void SDLCALL SDL_LockXboxUSBInput(void);
++extern SDL_DECLSPEC void SDLCALL SDL_UnlockXboxUSBInput(void);
++
++/**
++ * Disconnect active Bluetooth controllers before launching another XBE.
++ * Call this on the main thread just before a title change. Saved bonds are
++ * available to the next title. The call waits at most 250 milliseconds.
++ */
++extern SDL_DECLSPEC void SDLCALL SDL_PrepareXboxBluetoothForTitleLaunch(void);
++
+ /**
+  * Register optional USB input callbacks on the main thread before the first
+  * initialization of SDL_INIT_JOYSTICK or SDL_INIT_GAMEPAD. Either may be NULL.
+--- a/src/joystick/hidapi/SDL_hidapi_ps5.c
++++ b/src/joystick/hidapi/SDL_hidapi_ps5.c
+@@ -405,6 +405,9 @@ static bool HIDAPI_DriverPS5_InitDevice(SDL_HIDAPI_Device *device)
+ 
+     // Read a report to see what mode we're in
+     size = SDL_hid_read_timeout(device->dev, data, sizeof(data), 16);
++    // Give the link its normal timeout before the first joystick update,
++    // including when this initial read consumed the only queued report.
++    ctx->last_packet = SDL_GetTicks();
+ #ifdef DEBUG_PS5_PROTOCOL
+     if (size > 0) {
+         HIDAPI_DumpPacket("PS5 first packet: size = %d", data, size);
+--- a/src/nxdk/joystick/SDL_xboxjoystick.c
++++ b/src/nxdk/joystick/SDL_xboxjoystick.c
+@@ -3,11 +3,14 @@
+ // SPDX-FileCopyrightText: 2025 Ryan Wendland
+ 
+ #include "SDL_xboxjoystick.h"
++#include <SDL3/SDL_atomic.h>
+ #include <SDL3/SDL_gamepad.h>
++#include <SDL3/SDL_thread.h>
+ #include <SDL3/SDL_timer.h>
+ #include <SDL3/SDL_xbox.h>
+ 
+ #include <assert.h>
++#include <btgamepad.h>
+ #include <usbh_lib.h>
+ 
+ #include <usb/libusbohci/inc/hub.h>
+@@ -231,6 +234,9 @@
+ 
+ static bool core_has_init;
+ static bool xid_has_initialized;
++static bool bluetooth_host_registered;
++static SDL_Thread *bluetooth_poll_thread;
++static SDL_AtomicInt bluetooth_poll_running;
+ static SDL_Mutex *usb_mutex;
+ static SDL_XboxUSBInputCallback usb_input_initialize;
+ static SDL_XboxUSBInputCallback usb_input_pump;
+@@ -276,6 +282,11 @@
+     }
+ #endif
+     core_has_init = true;
++#ifndef SDL_HIDAPI_DISABLED
++    if (SDL_GetHintBoolean(SDL_HINT_XBOX_BLUETOOTH_GAMEPADS, true)) {
++        bluetooth_host_registered = xbox_bt_gamepads_register();
++    }
++#endif
+     if (usb_input_initialize) {
+         usb_input_initialize();
+     }
+@@ -292,6 +303,49 @@
+     SDL_UnlockMutex(usb_mutex);
+ }
+ 
++void SDLCALL SDL_LockXboxUSBInput(void)
++{
++    SDL_XBOX_LockUSB();
++}
++
++void SDLCALL SDL_UnlockXboxUSBInput(void)
++{
++    SDL_XBOX_UnlockUSB();
++}
++
++// Call with the USB mutex held. HIDAPI can advance an outstanding Bluetooth
++// read while SDL is opening a controller or waiting for a feature report.
++void SDL_XBOX_PollBluetooth(void)
++{
++    if (bluetooth_host_registered) {
++        xbox_bt_gamepads_poll();
++    }
++}
++
++static int SDLCALL PollBluetooth(void *userdata)
++{
++    (void)userdata;
++    while (SDL_GetAtomicInt(&bluetooth_poll_running)) {
++        // Authentication and HID signaling must progress even when an app
++        // renders slowly. Only the main USB poll enumerates devices.
++        SDL_XBOX_LockUSB();
++        SDL_XBOX_PollBluetooth();
++        const XboxBluetoothStatus status = xbox_bt_gamepads_status();
++        SDL_XBOX_UnlockUSB();
++        SDL_Delay(status == XBOX_BT_NO_ADAPTER || status == XBOX_BT_FAILED ? 16 : 2);
++    }
++    return 0;
++}
++
++void SDLCALL SDL_PrepareXboxBluetoothForTitleLaunch(void)
++{
++    if (bluetooth_host_registered) {
++        SDL_XBOX_LockUSB();
++        xbox_bt_gamepads_disconnect_all();
++        SDL_XBOX_UnlockUSB();
++    }
++}
++
+ void SDL_XBOX_PollUSB(void)
+ {
+     // Protect XID device lists from a standalone HIDAPI enumeration on another thread.
+@@ -305,6 +359,7 @@
+         usbh_pooling_hubs();
+         last_hub_poll_ms = now;
+     }
++    SDL_XBOX_PollBluetooth();
+     SDL_XBOX_UnlockUSB();
+     if (joystick_lock) {
+         SDL_UnlockJoysticks();
+@@ -341,6 +396,14 @@
+     xid_has_initialized = true;
+     last_hub_poll_ms = SDL_GetTicks();
+     SDL_XBOX_UnlockUSB();
++    if (bluetooth_host_registered) {
++        SDL_SetAtomicInt(&bluetooth_poll_running, 1);
++        bluetooth_poll_thread = SDL_CreateThread(PollBluetooth, "XboxBluetooth", NULL);
++        if (!bluetooth_poll_thread) {
++            // USB polling on the app thread remains available.
++            SDL_ClearError();
++        }
++    }
+     return true;
+ }
+ 
+@@ -737,6 +800,11 @@
+ static void SDL_XBOX_JoystickQuit(void)
+ {
+     JOY_DBGMSG("SDL_XBOX_JoystickQuit\n");
++    if (bluetooth_poll_thread) {
++        SDL_SetAtomicInt(&bluetooth_poll_running, 0);
++        SDL_WaitThread(bluetooth_poll_thread, NULL);
++        bluetooth_poll_thread = NULL;
++    }
+     usbh_install_xid_conn_callback(NULL, NULL);
+     // We don't call usbh_core_deinit() here in case the user is using
+     // the USB stack in other parts of their application other than game controllers.
+--- a/src/nxdk/joystick/SDL_xboxjoystick.h
++++ b/src/nxdk/joystick/SDL_xboxjoystick.h
+@@ -13,6 +13,7 @@ bool SDL_XBOX_InitUSB(void);
+ void SDL_XBOX_LockUSB(void);
+ void SDL_XBOX_UnlockUSB(void);
+ void SDL_XBOX_PollUSB(void);
++void SDL_XBOX_PollBluetooth(void);
+ #ifndef SDL_HIDAPI_DISABLED
+ bool SDL_XBOX_RegisterHID(void);
+ #endif

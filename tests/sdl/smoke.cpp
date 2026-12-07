@@ -8,6 +8,7 @@
 #include <hal/video.h>
 #include <windows.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdio>
 #include <memory>
@@ -202,6 +203,42 @@ TEST_F(SDL3Package, ReceivesAnEmulatedGamepadPressAndRelease)
     EXPECT_TRUE(
         wait_for_button(gamepad.get(), SDL_EVENT_GAMEPAD_BUTTON_UP, false))
         << "xemu did not deliver the A button release";
+}
+
+// The XID gamepad test registers USB callbacks before the shared host starts.
+TEST_F(SDL3Package, ListsAndDetachesAVirtualGamepad)
+{
+    ASSERT_TRUE(SDL_Init(SDL_INIT_GAMEPAD)) << SDL_GetError();
+
+    SDL_VirtualJoystickDesc descriptor{};
+    SDL_INIT_INTERFACE(&descriptor);
+    descriptor.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+    descriptor.nbuttons = 1;
+    descriptor.button_mask = 1u << SDL_GAMEPAD_BUTTON_SOUTH;
+
+    const SDL_JoystickID id = SDL_AttachVirtualJoystick(&descriptor);
+    ASSERT_NE(id, 0u) << SDL_GetError();
+
+    int count = 0;
+    std::unique_ptr<SDL_JoystickID[], decltype(&SDL_free)> gamepads(
+        SDL_GetGamepads(&count), SDL_free);
+    ASSERT_NE(gamepads, nullptr) << SDL_GetError();
+    EXPECT_NE(std::find(gamepads.get(), gamepads.get() + count, id),
+              gamepads.get() + count);
+
+    std::unique_ptr<SDL_Gamepad, decltype(&SDL_CloseGamepad)> gamepad(
+        SDL_OpenGamepad(id), SDL_CloseGamepad);
+    ASSERT_NE(gamepad, nullptr) << SDL_GetError();
+    ASSERT_TRUE(SDL_SetJoystickVirtualButton(SDL_GetGamepadJoystick(gamepad.get()), 0, true)) << SDL_GetError();
+    SDL_UpdateJoysticks();
+    EXPECT_TRUE(SDL_GetGamepadButton(gamepad.get(), SDL_GAMEPAD_BUTTON_SOUTH));
+    gamepad.reset();
+
+    ASSERT_TRUE(SDL_DetachVirtualJoystick(id)) << SDL_GetError();
+    gamepads.reset(SDL_GetGamepads(&count));
+    ASSERT_NE(gamepads, nullptr) << SDL_GetError();
+    EXPECT_EQ(std::find(gamepads.get(), gamepads.get() + count, id),
+              gamepads.get() + count);
 }
 
 } // namespace

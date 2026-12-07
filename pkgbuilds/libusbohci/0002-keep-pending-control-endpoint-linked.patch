@@ -1,0 +1,48 @@
+Subject: Retire the active control transfer before replacing its endpoint
+
+--- a/src_core/ohci.c
++++ b/src_core/ohci.c
+@@ -356,6 +356,16 @@
+     uint32_t  info;
+ 
+     udev = utr->udev;
++
++    /* This controller path schedules one control endpoint at a time. Keep
++       a timed-out or halted endpoint reachable until its queued TDs retire. */
++    ed = dma_to_virt((ED_T *)_ohci->HcControlHeadED);
++    if (ed != NULL &&
++        ((ed->Info & ED_SKIP) ||
++         ((ed->HeadP & ~0xfu) != (ed->TailP & ~0xfu))))
++    {
++        return USBH_ERR_OHCI_EP_BUSY;
++    }
+ 
+     /*------------------------------------------------------------------------------------*/
+     /*  Allocate ED and TDs                                                               */
+--- a/src_core/usb_core.c
++++ b/src_core/usb_core.c
+@@ -310,15 +310,21 @@
+     utr->buff = buff;
+     utr->data_len = wLength;
+     utr->bIsTransferDone = 0;
+-    status = udev->hc_driver->ctrl_xfer(utr);
++    t0 = get_ticks();
++    do
++    {
++        status = udev->hc_driver->ctrl_xfer(utr);
++        if (status != USBH_ERR_OHCI_EP_BUSY || get_ticks() - t0 >= timeout)
++            break;
++        delay_us(1000);
++    }
++    while (get_ticks() - t0 < timeout);
+     if (status < 0)
+     {
+-        udev->ep0.hw_pipe = NULL;
+         free_utr(utr);
+         return status;
+     }
+ 
+-    t0 = get_ticks();
+     while (utr->bIsTransferDone == 0)
+     {
+         if (get_ticks() - t0 > timeout)

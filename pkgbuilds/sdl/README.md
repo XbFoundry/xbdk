@@ -68,13 +68,13 @@ check gyro axes, tilt it to check the accelerometer, and swipe the touchpads
 to move the contact markers. The left and right Triton trigger-click counts
 increase on each digital click and reset when you select another controller.
 
-| Button | Output test |
-| ------ | ----------- |
-| South (A on Xbox, Cross on DualSense) | Body rumble |
+| Button                                           | Output test                                                                                                       |
+| ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------- |
+| South (A on Xbox, Cross on DualSense)            | Body rumble                                                                                                       |
 | East (B on Xbox and Triton, Circle on DualSense) | Xbox impulse trigger rumble, DualSense adaptive trigger vibration while pulled, or toggle Triton trigger feedback |
-| West (X on Xbox, Square on DualSense) | Cycle light bar color, toggle the Switch Pro Home LED, or change player LEDs |
-| Back + West | Change player LEDs on controllers with both types of LED |
-| North (Y on Xbox, Triangle on DualSense) | DualSense adaptive trigger resistance or Triton left trackpad pulse |
+| West (X on Xbox, Square on DualSense)            | Cycle light bar color, toggle the Switch Pro Home LED, or change player LEDs                                      |
+| Back + West                                      | Change player LEDs on controllers with both types of LED                                                          |
+| North (Y on Xbox, Triangle on DualSense)         | DualSense adaptive trigger resistance or Triton left trackpad pulse                                               |
 
 With Triton trigger feedback enabled, pulling either trigger to about 90% of
 its travel pulses the matching grip motor. Release the trigger below about
@@ -85,5 +85,69 @@ DualSense effects clear after three seconds or when you switch controllers or
 return to the launcher. Check reconnect, mixed original and modern pads, and
 unplugging during output on physical hardware.
 
-Bluetooth, the Xbox One/Series Wireless Adapter, controller audio and
-audio-driven haptics, and NFC need separate implementations.
+## Wireless USB receivers
+
+- **Xbox 360 Wireless Gaming Receiver for Windows.** Connect the receiver and
+  press its connect button, then press the connect button on the Xbox 360
+  controller. The official receiver uses USB VID/PID `045e:0719`.
+- **Steam Controller Puck.** Use the factory-paired Puck, or pair the controller
+  to it in Steam before moving the Puck to the Xbox. The controller's white LED
+  indicates Puck mode. With the controller off, hold **Steam + A + R1** for the
+  right Puck slot or **Steam + A + L1** for the left slot.
+
+The `sdl_gamecontroller` sample displays **Wireless** for controllers on these
+receivers. To check reconnect, start once with the controller already powered
+on and once with it powered off. Turn the controller off and back on while the
+receiver stays plugged in, then unplug and reconnect the receiver and verify
+input and rumble again.
+
+## Native wireless diagnostics
+
+SDL opens the Bluetooth Classic host when initializing Xbox controller
+input, including in applications that initialize gamepads without video.
+Pair with `bluetooth_gamepad`, then launch another SDL title with the same
+USB Bluetooth adapter. SDL uses its controller-specific drivers for Xbox
+Wireless Controller, DualSense, DualShock 4, and Switch Pro over Classic HID.
+Discovery uses the advertised device identity when present and recognizes
+standard controller names and reports as a fallback. The drivers handle
+buttons, axes, and device-specific reports such as rumble and battery level.
+The Bluetooth sample can also display raw input reports. Bluetooth LE
+gamepad input is still pending.
+
+See the [tested USB Bluetooth adapters](../libusbohci/README.md#tested-usb-bluetooth-adapters)
+for console results and firmware requirements.
+
+Call `SDL_PrepareXboxBluetoothForTitleLaunch()` before switching XBEs to give
+the controllers time to close the existing radio links. The sample launcher
+and bundled samples already do this.
+
+Set `SDL_HINT_XBOX_BLUETOOTH_GAMEPADS` to `"0"` before SDL initializes USB
+when the application needs to control the USB radio itself. The `usb`
+sample uses this option for its HCI diagnostics.
+
+Open the `usb` sample to see the USB IDs and link speeds of attached devices.
+A compatible Bluetooth USB adapter reports its HCI version, then runs a
+Bluetooth Classic inquiry and a passive BLE scan as supported by the radio.
+Put the controller in pairing mode before plugging in the adapter to include
+it in the scan. The counts describe nearby Bluetooth responses and
+advertisements. Pairing is a separate step.
+
+For the slim Xbox One/Series Wireless Adapter (`045e:02fe`), extract
+`FW_ACC_00U.bin` from the [Microsoft driver CAB](https://catalog.s.download.windowsupdate.com/c/msdownload/update/driver/drvs/2017/07/1cd6a87c-623f-4407-a52d-c31be49e925c_e19f60808bdcbfbd3c3df6be3e71ffc52e43261e.cab)
+and place it in `E:\xbdk\drivers` or on the title's `D:\` drive. The
+`xbox_wireless` sample can also download and install this file on the Xbox.
+Unplug and reconnect the adapter, then check for a full-speed connection and
+`Xbox Wireless firmware started`. The sample uploads firmware into adapter
+RAM. The larger `045e:02e6` adapter uses a different firmware and needs its own
+test.
+
+For radio pairing and GIP input over the slim adapter, build the separate
+[`xbox_wireless` sample](../xbox-wireless/README.md#test-on-an-original-xbox).
+
+The bundled `usb` sample also probes Steam Puck HID slots. Open it, connect the
+Puck, then power on the paired controller and press a button. The screen
+reports how many slot interfaces SDL opened, the result of its feature write,
+and the first packet length it received for each HID report ID. For example,
+`42` and `47` are gamepad states and `40` and `41` are desktop reports.
+
+Controller audio, audio-driven haptics, and NFC still need implementations.

@@ -39,6 +39,7 @@ COPY pkgbuilds/lwip/ /sdk/pkgbuilds/lwip/
 COPY pkgbuilds/cxxmcp/ /sdk/pkgbuilds/cxxmcp/
 COPY pkgbuilds/jitterentropy/ /sdk/pkgbuilds/jitterentropy/
 COPY pkgbuilds/openssl/ /sdk/pkgbuilds/openssl/
+COPY pkgbuilds/driver-firmware/ /sdk/pkgbuilds/driver-firmware/
 COPY pkgbuilds/libusbohci/ /sdk/pkgbuilds/libusbohci/
 COPY pkgbuilds/libpng/ /sdk/pkgbuilds/libpng/
 COPY pkgbuilds/libjpeg-turbo/ /sdk/pkgbuilds/libjpeg-turbo/
@@ -46,6 +47,7 @@ COPY pkgbuilds/freetype/ /sdk/pkgbuilds/freetype/
 COPY pkgbuilds/sdl/ /sdk/pkgbuilds/sdl/
 COPY pkgbuilds/sdl_image/ /sdk/pkgbuilds/sdl_image/
 COPY pkgbuilds/sdl_ttf/ /sdk/pkgbuilds/sdl_ttf/
+COPY pkgbuilds/xbox-wireless/ /sdk/pkgbuilds/xbox-wireless/
 WORKDIR /sdk
 RUN useradd --create-home packager \
     && mkdir /build \
@@ -53,7 +55,17 @@ RUN useradd --create-home packager \
     && runuser -u packager -- env XBOX_BUILD_CONTEXT=docker MAKEFLAGS="-j$(nproc)" bash scripts/build-repo.sh xbox /build/repository \
     && printf '%s\n' '[options]' 'Architecture = xbox' 'SigLevel = Never' \
         '[xbox]' 'Server = file:///build/repository' > /tmp/pacman-xbox.conf \
-    && bash scripts/xbdk-pacman.sh /packages /tmp/pacman-xbox.conf -Sy --noconfirm xbdk cxxmcp jitterentropy libusbohci lwip openssl sdl_image sdl_ttf
+    && bash scripts/xbdk-pacman.sh /packages /tmp/pacman-xbox.conf -Sy --noconfirm \
+        xbdk \
+        cxxmcp \
+        driver-firmware \
+        jitterentropy \
+        libusbohci \
+        lwip \
+        openssl \
+        sdl_image \
+        sdl_ttf \
+        xbox-wireless
 
 FROM scratch AS xbox-packages
 COPY --from=xbox-package-builder /packages/opt/xbfoundry/xbox/ /

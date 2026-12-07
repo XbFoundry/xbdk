@@ -10,6 +10,7 @@
 #define SDL_MAIN_HANDLED
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_main.h>
+#include <SDL3/SDL_xbox.h>
 
 static const struct {
     const char *name;
@@ -49,6 +50,7 @@ static void draw_menu(int selected, const char *error)
 
 static void restart_console(int selected)
 {
+    SDL_PrepareXboxBluetoothForTitleLaunch();
     nxQuit(NX_QUIT_REBOOT, NULL);
     draw_menu(selected, "Console could not be restarted.");
 }
@@ -117,6 +119,7 @@ int main(void)
                 case SDL_GAMEPAD_BUTTON_SOUTH: {
                     const char *path = menu_items[selected].path;
                     if (path) {
+                        SDL_PrepareXboxBluetoothForTitleLaunch();
                         XLaunchXBE(path);
                         draw_menu(selected, "Sample could not be launched.");
                     } else {

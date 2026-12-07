@@ -1,0 +1,131 @@
+# Maintainer: XbFoundry (https://github.com/XbFoundry/xbdk/issues)
+
+pkgname=xbox-wireless
+pkgver=0.r7e533d7
+pkgrel=1
+pkgdesc='Xbox Wireless Adapter radio and gamepad driver for the original Xbox'
+arch=('xbox')
+url='https://github.com/Jacckii/Xbox360-Series-Controllers-Native'
+license=(
+    'GPL-3.0-only'
+    'BSD-2-Clause'
+)
+depends=(
+    'libusbohci>=0.r24.6a0c5fe-4'
+    'driver-firmware'
+    'openssl'
+)
+makedepends=(
+    'xbdk'
+    'clang'
+    'llvm'
+    'patch'
+    'pkgconf'
+)
+options=(
+    'staticlibs'
+    '!strip'
+    '!debug'
+    '!lto'
+    '!buildflags'
+)
+_commit=7e533d7cff16b92d5271cea645a52d5092070864
+source=(
+    "$pkgname-$_commit.tar.gz::$url/archive/$_commit.tar.gz"
+    '0001-bound-ohci-transfers-and-gip-headers.patch'
+    '0002-wait-for-wireless-association.patch'
+    '0003-decode-gip-share-button.patch'
+    'xbox-wireless.c'
+    'xbox-wireless.h'
+    'xbox-wireless-firmware.c'
+    'xbox-wireless-firmware.h'
+)
+sha256sums=(
+    '4bfdb0b471bdea243550934782b3f16839f52ab43307d0d30e2995221ef622cc'
+    'ef840ca1728c0c4949a9ec1299c5eedf07de9b5d64a902ef2e446fb7c5a6e0a3'
+    'd4f9708fb65684becc3bba50478ab0d7df2bf22a385410344a7048d9555b5b2c'
+    'd9f44a4d434086fa5d64298a17bf7019022417eed08f0d86a310a96a9f9b5611'
+    '1394dbccfde132d9d67b5ae3ace8f367b808d1da34129cb5d0ae369c73e74133'
+    'a00a70db7a1fb5e97da1673daad8e92f887319495aee2ba6f04dc7e858c86a7d'
+    '9844969624b385bfffb5f78cea0744e07b722b46f7a8659c45467b352de60991'
+    'a52b808db406397e13f93ffdc37c9c4ca6411937e90e343edc47817a10fe9a0c'
+)
+
+prepare() {
+    cd "$srcdir/Xbox360-Series-Controllers-Native-$_commit"
+    patch -Np1 --fuzz=0 -i "$srcdir/0001-bound-ohci-transfers-and-gip-headers.patch"
+    patch -Np1 --fuzz=0 -i "$srcdir/0002-wait-for-wireless-association.patch"
+    patch -Np1 --fuzz=0 -i "$srcdir/0003-decode-gip-share-button.patch"
+}
+
+build() {
+    cd "$srcdir/Xbox360-Series-Controllers-Native-$_commit"
+    local prefix=${XBOX_PACKAGE_PREFIX:?Install the target XBDK packages first}
+    export PATH="${NXDK_DIR:?Prepare the XBDK SDK before building this package}/bin:$PATH"
+    local source_file object
+    local -a objects=()
+    for source_file in core/{dongle,gip,mt76,sha256}.c third_party/micro-ecc/uECC.c "$srcdir/xbox-wireless.c"; do
+        object="$srcdir/${source_file##*/}.obj"
+        nxdk-cc -O2 -Icore -Ithird_party/micro-ecc -I"$prefix/include" \
+            -I"$prefix/include/usb/libusbohci/inc" -I"$prefix/include/usb/libusbohci_xbox" \
+            -DUSBH_USE_EXTERNAL_CONFIG=\"usbh_config_xbox.h\" \
+            -DuECC_PLATFORM=uECC_arch_other -DuECC_SUPPORTS_secp160r1=0 -DuECC_SUPPORTS_secp192r1=0 \
+            -DuECC_SUPPORTS_secp224r1=0 -DuECC_SUPPORTS_secp256k1=0 \
+            -c "$source_file" -o "$object"
+        objects+=("$object")
+    done
+    llvm-lib "-out:$srcdir/xbox-wireless.lib" "${objects[@]}"
+
+    nxdk-cc -O2 -I"$prefix/include" -c "$srcdir/xbox-wireless-firmware.c" -o "$srcdir/xbox-wireless-firmware.obj"
+    llvm-lib "-out:$srcdir/xbox-wireless-firmware.lib" "$srcdir/xbox-wireless-firmware.obj"
+}
+
+check() {
+    local symbols symbol
+    symbols=$(llvm-nm --defined-only --extern-only --format=posix "$srcdir/xbox-wireless.lib")
+    for symbol in _xbox_wireless_register _xbox_wireless_poll _xbox_wireless_stop \
+        _xbox_wireless_diagnostics _xbox_wireless_read _xbox_wireless_retry_firmware _gip_rx; do
+        if ! grep -q "^${symbol} " <<< "$symbols"; then
+            printf 'Xbox Wireless archive is missing %s\n' "$symbol" >&2
+            return 1
+        fi
+    done
+    symbols=$(llvm-nm --defined-only --extern-only --format=posix "$srcdir/xbox-wireless-firmware.lib")
+    grep -q '^_xbox_wireless_firmware_prepare ' <<< "$symbols"
+}
+
+package() {
+    local prefix=$pkgdir${XBOX_PREFIX:-/opt/xbfoundry/xbox}
+    cd "$srcdir/Xbox360-Series-Controllers-Native-$_commit"
+    install -Dm644 "$srcdir/xbox-wireless.lib" "$prefix/lib/xbox-wireless.lib"
+    install -Dm644 "$srcdir/xbox-wireless.h" "$prefix/include/xbox-wireless.h"
+    install -Dm644 "$srcdir/xbox-wireless-firmware.lib" "$prefix/lib/xbox-wireless-firmware.lib"
+    install -Dm644 "$srcdir/xbox-wireless-firmware.h" "$prefix/include/xbox-wireless-firmware.h"
+    install -Dm644 LICENSE "$prefix/share/licenses/$pkgname/GPL-3.0.txt"
+    install -Dm644 third_party/micro-ecc/LICENSE.txt "$prefix/share/licenses/$pkgname/micro-ecc.txt"
+    install -d "$prefix/lib/pkgconfig"
+    cat > "$prefix/lib/pkgconfig/$pkgname.pc" <<EOF
+prefix=\${pcfiledir}/../..
+libdir=\${prefix}/lib
+includedir=\${prefix}/include
+
+Name: Xbox Wireless
+Description: $pkgdesc
+Version: $pkgver
+Requires: libusbohci libcrypto
+Libs: \${libdir}/xbox-wireless.lib
+Cflags: -I\${includedir}
+EOF
+    cat > "$prefix/lib/pkgconfig/$pkgname-firmware.pc" <<EOF
+prefix=\${pcfiledir}/../..
+libdir=\${prefix}/lib
+includedir=\${prefix}/include
+
+Name: Xbox Wireless Firmware
+Description: On-demand download of the slim Xbox Wireless Adapter firmware
+Version: $pkgver
+Requires: driver-firmware
+Libs: \${libdir}/xbox-wireless-firmware.lib
+Cflags: -I\${includedir}
+EOF
+}

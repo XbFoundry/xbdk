@@ -65,8 +65,9 @@ the corresponding [CI run](https://github.com/XbFoundry/xbdk/actions/workflows/c
 sample directory. xbdk supports automatic
 [creation of ISO files](https://github.com/XboxDev/nxdk/wiki/Create-an-XISO).
 
-To build all samples, install `cxxmcp`, `jitterentropy`, `lwip`, `libusbohci`,
-`openssl`, `sdl_image`, and `sdl_ttf` alongside the SDK. Activate the SDK, then run `sh samples/build.sh bundle 4`
+To build all samples, install `cxxmcp`, `driver-firmware`, `jitterentropy`,
+`libusbohci`, `lwip`, `openssl`, `sdl_image`, `sdl_ttf`, and `xbox-wireless`
+alongside the SDK. Activate the SDK, then run `sh samples/build.sh bundle 4`
 from the repository root to write the ZIP and ISO to `.work/samples/`. Use
 `standalone` to build each sample in its own directory or `all` for both builds.
 

@@ -1,0 +1,14 @@
+Subject: Count a zero-length USB transfer as zero bytes
+
+--- a/src_core/ohci.c
++++ b/src_core/ohci.c
+@@ -1011,6 +1011,9 @@
+ 
+         case TD_TYPE_BULK:
+         case TD_TYPE_INT:
++            /* write_td sets no buffer for a zero-length packet. */
++            if (td->buff_start == 0)
++                break;
+             if (td->CBP == 0)
+                 utr->xfer_len += td->BE - td->buff_start + 1;
+             else

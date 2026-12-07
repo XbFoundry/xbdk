@@ -1,18 +1,21 @@
 /*
   SPDX-License-Identifier: Zlib
-  USB HIDAPI backend for the original Xbox. Included by SDL_hidapi.c.
+  USB and Bluetooth Classic HIDAPI backend for the original Xbox.
 */
 
 #define HAVE_PLATFORM_BACKEND 1
 #define udev_ctx 1
 
 #include "../nxdk/joystick/SDL_xboxjoystick.h"
+#include "../joystick/usb_ids.h"
+#include <btgamepad.h>
 #include <usbh_lib.h>
 
 enum {
     XBOX_USB_PACKET_SIZE = 64,
     XBOX_USB_CONTROL_SIZE = 4096,
     XBOX_USB_PENDING_READS = 8,
+    XBOX_USB_PUCK_READS_PER_SLOT = 2,
     XBOX_USB_TIMEOUT_MS = 100,
     XBOX_HID_DESCRIPTOR = 0x21,
     XBOX_HID_REPORT_DESCRIPTOR = 0x22,
@@ -39,10 +42,25 @@ typedef struct XboxHIDInterface {
     struct XboxHIDInterface *next;
 } XboxHIDInterface;
 
+typedef struct XboxHIDBluetooth {
+    unsigned connection;
+    Uint16 vendor;
+    Uint16 product;
+    Uint16 version;
+    char path[32];
+    wchar_t name[XBOX_BT_NAME_CAPACITY];
+    wchar_t address[13];
+    hid_device *open;
+    bool probing_sony;
+    bool tried_sony;
+} XboxHIDBluetooth;
+
 struct hid_device_ {
     XboxHIDInterface *interface;
+    unsigned bluetooth_connection;
     struct hid_device_info *info;
     UTR_T *reads[XBOX_USB_PENDING_READS];
+    unsigned int read_count;
     unsigned int read_index;
     bool nonblocking;
     const wchar_t *error;
@@ -51,6 +69,7 @@ struct hid_device_ {
 // All interface and transfer state is protected by the shared USB mutex.
 // The OHCI DPC owns pending UTRs until it sets bIsTransferDone, including during cancellation.
 static XboxHIDInterface *xbox_hid_interfaces;
+static XboxHIDBluetooth xbox_hid_bluetooth[XBOX_BT_GAMEPAD_SLOTS];
 static UTR_T *xbox_hid_retired;
 static Uint32 xbox_hid_generation = 1;
 
@@ -118,14 +137,14 @@ static int XboxHID_Control(UDEV_T *udev, Uint8 type, Uint8 request, Uint16 value
 {
     const bool read = (type & REQ_TYPE_IN) != 0;
     UTR_T *transfer;
-    int result = -1;
+    int result;
 
     if (length > XBOX_USB_CONTROL_SIZE) {
-        return -1;
+        return USBH_ERR_INVALID_PARAM;
     }
     transfer = XboxHID_AllocateTransfer(udev, length);
     if (!transfer) {
-        return -1;
+        return USBH_ERR_MEMORY_OUT;
     }
     transfer->setup.bmRequestType = type;
     transfer->setup.bRequest = request;
@@ -137,11 +156,17 @@ static int XboxHID_Control(UDEV_T *udev, Uint8 type, Uint8 request, Uint16 value
     }
 
     transfer->bIsTransferDone = 0;
-    if (udev->hc_driver->ctrl_xfer(transfer) != USBH_OK) {
+    result = udev->hc_driver->ctrl_xfer(transfer);
+    if (result != USBH_OK) {
         transfer->bIsTransferDone = 1;
     } else if (!XboxHID_Wait(transfer, SDL_GetTicks() + XBOX_USB_TIMEOUT_MS)) {
         usbh_quit_utr(transfer);
-    } else if (transfer->status == USBH_OK && transfer->xfer_len <= length) {
+        result = USBH_ERR_TIMEOUT;
+    } else if (transfer->status != USBH_OK) {
+        result = transfer->status;
+    } else if (transfer->xfer_len > length) {
+        result = USBH_ERR_DATA_BUFF;
+    } else {
         result = (int)transfer->xfer_len;
         if (read && result > 0) {
             SDL_memcpy(data, transfer->buff, result);
@@ -284,6 +309,14 @@ static bool XboxHID_IsXboxInterface(const DESC_DEV_T *device, const DESC_IF_T *i
             (receiver && iface->bInterfaceProtocol == 0));
 }
 
+static bool XboxHID_IsPuckSlot(const DESC_DEV_T *device, const DESC_IF_T *iface)
+{
+    return device->idVendor == USB_VENDOR_VALVE &&
+           (device->idProduct == USB_PRODUCT_VALVE_STEAM_PROTEUS_DONGLE ||
+            device->idProduct == USB_PRODUCT_VALVE_STEAM_NEREID_DONGLE) &&
+           iface->bInterfaceNumber >= 2 && iface->bInterfaceNumber <= 5;
+}
+
 static int XboxHID_Probe(IFACE_T *iface)
 {
     const DESC_IF_T *description = iface->aif->ifd;
@@ -314,7 +347,9 @@ static int XboxHID_Probe(IFACE_T *iface)
     interface->info.bus_type = HID_API_BUS_USB;
     if (hid) {
         XboxHID_GetReportDescriptor(interface);
-        if (!XboxHID_HasGamepadUsage(interface)) {
+        // SDL's Triton driver identifies Puck slots by USB interface number.
+        // Keep those slots available when their HID report descriptor cannot be read.
+        if (!XboxHID_HasGamepadUsage(interface) && !XboxHID_IsPuckSlot(device, description)) {
             SDL_free(interface->descriptor);
             SDL_free(interface);
             return USBH_ERR_NOT_MATCHED;
@@ -380,11 +415,100 @@ bool SDL_XBOX_RegisterHID(void)
     return usbh_register_driver(&xbox_hid_driver) == USBH_OK;
 }
 
+static bool XboxHID_IdentifyBluetooth(XboxHIDBluetooth *slot, const XboxBluetoothGamepad *state)
+{
+    if (state->vendor_id && state->product_id) {
+        slot->vendor = state->vendor_id;
+        slot->product = state->product_id;
+        slot->version = state->version;
+        return true;
+    }
+    if (SDL_strcmp(state->name, "Xbox Wireless Controller") == 0) {
+        slot->vendor = USB_VENDOR_MICROSOFT;
+        slot->product = USB_PRODUCT_XBOX_ONE_S_REV2_BLUETOOTH;
+    } else if (SDL_strcmp(state->name, "Pro Controller") == 0) {
+        slot->vendor = USB_VENDOR_NINTENDO;
+        slot->product = USB_PRODUCT_NINTENDO_SWITCH_PRO;
+    } else if (SDL_strcmp(state->name, "DualSense Wireless Controller") == 0) {
+        slot->vendor = USB_VENDOR_SONY;
+        slot->product = USB_PRODUCT_SONY_DS5;
+    } else if (SDL_strcmp(state->name, "DualSense Edge Wireless Controller") == 0) {
+        slot->vendor = USB_VENDOR_SONY;
+        slot->product = USB_PRODUCT_SONY_DS5_EDGE;
+    } else if (SDL_strcmp(state->name, "Wireless Controller") == 0) {
+        // Both DualShock 4 and some DualSense firmware use this name.
+        // Their full Bluetooth reports differ. For basic input mode, probe the
+        // DualSense firmware feature report before selecting the SDL driver.
+        static const Uint8 firmware = 0x20;
+        if (slot->probing_sony) {
+            Uint8 data[XBOX_BT_HID_REPORT_CAPACITY];
+            const int result = xbox_bt_gamepads_report_result(slot->connection, data, sizeof(data));
+            if (!result) {
+                return false;
+            }
+            slot->probing_sony = false;
+            if (result >= 46) {
+                slot->product = USB_PRODUCT_SONY_DS5;
+            }
+        }
+        if (state->report_size == 78 && state->report[0] == 0x31) {
+            slot->product = USB_PRODUCT_SONY_DS5;
+        } else if (state->report_size > 10 && state->report[0] == 0x11) {
+            slot->product = USB_PRODUCT_SONY_DS4;
+        } else if (!slot->product && slot->tried_sony && state->report_size >= 10 && state->report[0] == 0x01) {
+            slot->product = USB_PRODUCT_SONY_DS4;
+        }
+        if (!slot->product && !slot->tried_sony) {
+            slot->tried_sony = slot->probing_sony =
+                xbox_bt_gamepads_request_report(slot->connection, XBOX_HID_FEATURE, true, &firmware, 1);
+        }
+        if (!slot->product) {
+            return false;
+        }
+        slot->vendor = USB_VENDOR_SONY;
+    }
+    return slot->product != 0;
+}
+
+static void XboxHID_UpdateBluetooth(void)
+{
+    for (unsigned i = 0; i < SDL_arraysize(xbox_hid_bluetooth); ++i) {
+        XboxHIDBluetooth *slot = &xbox_hid_bluetooth[i];
+        XboxBluetoothGamepad state;
+        const bool connected = xbox_bt_gamepads_read(i, &state);
+        if (!connected || slot->connection != state.connection_id) {
+            if (slot->product) {
+                ++xbox_hid_generation;
+            }
+            SDL_zero(*slot);
+        }
+        if (!connected || slot->product) {
+            continue;
+        }
+        slot->connection = state.connection_id;
+        if (!XboxHID_IdentifyBluetooth(slot, &state)) {
+            continue;
+        }
+        SDL_snprintf(slot->path, sizeof(slot->path), "xbox-bt:%u", slot->connection);
+        for (size_t n = 0; n < SDL_arraysize(slot->name) - 1 && state.name[n]; ++n) {
+            slot->name[n] = (unsigned char)state.name[n];
+        }
+        static const wchar_t hex[] = L"0123456789ABCDEF";
+        for (unsigned n = 0; n < XBOX_BT_ADDRESS_SIZE; ++n) {
+            const Uint8 b = state.address[XBOX_BT_ADDRESS_SIZE - n - 1];
+            slot->address[2 * n] = hex[b >> 4];
+            slot->address[2 * n + 1] = hex[b & 15];
+        }
+        ++xbox_hid_generation;
+    }
+}
+
 static Uint32 SDL_XBOX_HIDDeviceChangeCount(void)
 {
     SDL_XBOX_PollUSB();
     SDL_XBOX_LockUSB();
     XboxHID_ReapTransfers();
+    XboxHID_UpdateBluetooth();
     Uint32 generation = xbox_hid_generation ? xbox_hid_generation : 1;
     SDL_XBOX_UnlockUSB();
     return generation;
@@ -435,6 +559,24 @@ static struct hid_device_info *XboxHID_CopyInfo(const struct hid_device_info *so
     return info;
 }
 
+static struct hid_device_info *XboxHID_CopyBluetoothInfo(XboxHIDBluetooth *slot)
+{
+    const struct hid_device_info info = {
+        .path = slot->path,
+        .vendor_id = slot->vendor,
+        .product_id = slot->product,
+        .release_number = slot->version,
+        .manufacturer_string = L"",
+        .product_string = slot->name,
+        .serial_number = slot->address,
+        .usage_page = 1,
+        .usage = 5,
+        .interface_number = -1,
+        .bus_type = HID_API_BUS_BLUETOOTH,
+    };
+    return XboxHID_CopyInfo(&info);
+}
+
 static struct hid_device_info *hid_enumerate(unsigned short vendor_id, unsigned short product_id)
 {
     struct hid_device_info *list = NULL;
@@ -455,19 +597,33 @@ static struct hid_device_info *hid_enumerate(unsigned short vendor_id, unsigned 
         }
         tail = &(*tail)->next;
     }
+    XboxHID_UpdateBluetooth();
+    for (unsigned i = 0; i < SDL_arraysize(xbox_hid_bluetooth); ++i) {
+        XboxHIDBluetooth *slot = &xbox_hid_bluetooth[i];
+        if (!slot->product || (vendor_id && slot->vendor != vendor_id) ||
+            (product_id && slot->product != product_id) ||
+            HIDAPI_IGNORE_DEVICE(HID_API_BUS_BLUETOOTH, slot->vendor, slot->product, 1, 5, false, false)) {
+            continue;
+        }
+        *tail = XboxHID_CopyBluetoothInfo(slot);
+        if (!*tail) {
+            break;
+        }
+        tail = &(*tail)->next;
+    }
     SDL_XBOX_UnlockUSB();
     return list;
 }
 
-static bool XboxHID_Submit(UTR_T *transfer)
+static int XboxHID_Submit(UTR_T *transfer)
 {
     transfer->xfer_len = 0;
     transfer->bIsTransferDone = 0;
-    if (usbh_int_xfer(transfer) != USBH_OK) {
+    int result = usbh_int_xfer(transfer);
+    if (result != USBH_OK) {
         transfer->bIsTransferDone = 1;
-        return false;
     }
-    return true;
+    return result;
 }
 
 static hid_device *XboxHID_Open(XboxHIDInterface *interface)
@@ -478,28 +634,38 @@ static hid_device *XboxHID_Open(XboxHIDInterface *interface)
     }
     hid_device *device = SDL_calloc(1, sizeof(*device));
     if (!device) {
+        SDL_OutOfMemory();
         return NULL;
     }
     device->info = XboxHID_CopyInfo(&interface->info);
     if (!device->info) {
         SDL_free(device);
+        SDL_OutOfMemory();
         return NULL;
     }
     device->interface = interface;
     interface->open = device;
-    for (int i = 0; i < XBOX_USB_PENDING_READS; ++i) {
+    // A Puck opens four slots even when only one is paired. Give each a small
+    // queue so idle slots leave host descriptors available for control traffic.
+    const unsigned reads = XboxHID_IsPuckSlot(&interface->iface->udev->descriptor, interface->iface->aif->ifd)
+                               ? XBOX_USB_PUCK_READS_PER_SLOT
+                               : XBOX_USB_PENDING_READS;
+    for (unsigned i = 0; i < reads; ++i) {
         UTR_T *transfer = XboxHID_AllocateTransfer(interface->iface->udev, interface->in->wMaxPacketSize);
         device->reads[i] = transfer;
+        int result = USBH_ERR_MEMORY_OUT;
         if (transfer) {
             transfer->ep = interface->in;
+            result = XboxHID_Submit(transfer);
         }
-        if (!transfer || !XboxHID_Submit(transfer)) {
+        if (result != USBH_OK) {
             XboxHID_Stop(device);
             hid_free_enumeration(device->info);
             SDL_free(device);
-            SDL_SetError("Could not queue Xbox USB input");
+            SDL_SetError("Queue Xbox USB input %u failed (%d)", i + 1, result);
             return NULL;
         }
+        ++device->read_count;
     }
     return device;
 }
@@ -508,6 +674,28 @@ static hid_device *hid_open_path(const char *path)
 {
     hid_device *device = NULL;
     SDL_XBOX_LockUSB();
+    if (SDL_strncmp(path, "xbox-bt:", 8) == 0) {
+        XboxHID_UpdateBluetooth();
+        for (unsigned i = 0; i < SDL_arraysize(xbox_hid_bluetooth); ++i) {
+            XboxHIDBluetooth *slot = &xbox_hid_bluetooth[i];
+            if (!slot->open && slot->product && SDL_strcmp(slot->path, path) == 0) {
+                device = SDL_calloc(1, sizeof(*device));
+                if (device) {
+                    device->info = XboxHID_CopyBluetoothInfo(slot);
+                    if (device->info) {
+                        device->bluetooth_connection = slot->connection;
+                        slot->open = device;
+                    } else {
+                        SDL_free(device);
+                        device = NULL;
+                    }
+                }
+                break;
+            }
+        }
+        SDL_XBOX_UnlockUSB();
+        return device;
+    }
     for (XboxHIDInterface *interface = xbox_hid_interfaces; interface; interface = interface->next) {
         if (SDL_strcmp(interface->path, path) == 0) {
             device = XboxHID_Open(interface);
@@ -540,6 +728,14 @@ static void hid_close(hid_device *device)
     if (device->interface) {
         XboxHID_Stop(device);
     }
+    if (device->bluetooth_connection) {
+        for (unsigned i = 0; i < SDL_arraysize(xbox_hid_bluetooth); ++i) {
+            if (xbox_hid_bluetooth[i].open == device) {
+                xbox_hid_bluetooth[i].open = NULL;
+                break;
+            }
+        }
+    }
     XboxHID_ReapTransfers();
     SDL_XBOX_UnlockUSB();
     hid_free_enumeration(device->info);
@@ -551,6 +747,19 @@ static int hid_read_timeout(hid_device *device, unsigned char *data, size_t leng
     Uint64 deadline = SDL_GetTicks() + SDL_max(milliseconds, 0);
     do {
         SDL_XBOX_LockUSB();
+        if (device->bluetooth_connection) {
+            SDL_XBOX_PollBluetooth();
+            int count = xbox_bt_gamepads_read_report(device->bluetooth_connection, data, length);
+            if (count < 0) {
+                device->error = L"Bluetooth gamepad disconnected";
+            }
+            SDL_XBOX_UnlockUSB();
+            if (count || (milliseconds >= 0 && SDL_GetTicks() >= deadline)) {
+                return count;
+            }
+            SDL_Delay(1);
+            continue;
+        }
         if (!device->interface) {
             device->error = L"Xbox USB gamepad disconnected";
             SDL_XBOX_UnlockUSB();
@@ -563,12 +772,14 @@ static int hid_read_timeout(hid_device *device, unsigned char *data, size_t leng
                 count = (int)SDL_min(length, transfer->xfer_len);
                 SDL_memcpy(data, transfer->buff, count);
             }
-            if (count >= 0 && XboxHID_Submit(transfer)) {
-                device->read_index = (device->read_index + 1) % XBOX_USB_PENDING_READS;
+            int result = count >= 0 ? XboxHID_Submit(transfer) : transfer->status;
+            if (count >= 0 && result == USBH_OK) {
+                device->read_index = (device->read_index + 1) % device->read_count;
                 SDL_XBOX_UnlockUSB();
                 return count;
             }
             device->error = L"Xbox USB interrupt input failed";
+            SDL_SetError("Xbox USB input failed (%d)", count < 0 && result == USBH_OK ? USBH_ERR_DATA_BUFF : result);
             SDL_XBOX_UnlockUSB();
             return -1;
         }
@@ -596,9 +807,32 @@ static int XboxHID_ControlReport(hid_device *device, Uint8 type, bool read, void
     if (!data || !length) {
         return -1;
     }
+    if (device->bluetooth_connection) {
+        SDL_XBOX_LockUSB();
+        bool sent = xbox_bt_gamepads_request_report(device->bluetooth_connection, type, read, data, length);
+        SDL_XBOX_UnlockUSB();
+        if (!sent) {
+            device->error = L"Could not send Bluetooth HID control report";
+            return -1;
+        }
+        int result;
+        do {
+            SDL_XBOX_LockUSB();
+            SDL_XBOX_PollBluetooth();
+            result = xbox_bt_gamepads_report_result(device->bluetooth_connection, read ? data : NULL, length);
+            SDL_XBOX_UnlockUSB();
+            if (!result) {
+                SDL_Delay(1);
+            }
+        } while (!result);
+        if (result < 0) {
+            device->error = L"Bluetooth HID control report failed or timed out";
+        }
+        return result;
+    }
     const Uint8 report_id = *(const Uint8 *)data;
     const int prefix = report_id == 0 ? 1 : 0;
-    int result = -1;
+    int result = USBH_ERR_NOT_SUPPORTED;
     SDL_XBOX_LockUSB();
     XboxHIDInterface *interface = device->interface;
     if (interface && interface->info.interface_class == USB_CLASS_HID) {
@@ -609,6 +843,7 @@ static int XboxHID_ControlReport(hid_device *device, Uint8 type, bool read, void
     }
     if (result < 0) {
         device->error = L"Xbox USB control report failed";
+        SDL_SetError("Xbox USB control report failed (%d)", result);
     }
     SDL_XBOX_UnlockUSB();
     return result >= 0 ? result + prefix : -1;
@@ -620,6 +855,14 @@ static int hid_write(hid_device *device, const unsigned char *data, size_t lengt
         return -1;
     }
     SDL_XBOX_LockUSB();
+    if (device->bluetooth_connection) {
+        const bool queued = xbox_bt_gamepads_write_report(device->bluetooth_connection, data, length);
+        SDL_XBOX_UnlockUSB();
+        if (!queued) {
+            device->error = L"Could not send Bluetooth HID output report";
+        }
+        return queued ? (int)length : -1;
+    }
     XboxHIDInterface *interface = device->interface;
     int result = -1;
     if (interface && !interface->out) {
@@ -633,7 +876,7 @@ static int hid_write(hid_device *device, const unsigned char *data, size_t lengt
             if (transfer) {
                 transfer->ep = interface->out;
                 SDL_memcpy(transfer->buff, data + prefix, size);
-                if (XboxHID_Submit(transfer)) {
+                if (XboxHID_Submit(transfer) == USBH_OK) {
                     if (XboxHID_Wait(transfer, SDL_GetTicks() + XBOX_USB_TIMEOUT_MS)) {
                         if (transfer->status == USBH_OK) {
                             result = (int)transfer->xfer_len + prefix;
