@@ -75,8 +75,11 @@ enum {
     EVT_PAIRING_COMPLETE = 0x36,
 
     HCI_PAGE_TIMEOUT = 0x04,
+    HCI_PIN_OR_KEY_MISSING = 0x06,
+    HCI_CONNECTION_TIMEOUT = 0x08,
+    HCI_TRANSACTION_COLLISION = 0x23,
     PAGE_SCAN_R2 = 2,
-    TRACE_VERSION = 11,
+    TRACE_VERSION = 12,
 
     L2CAP_SIGNAL = 1,
     L2CAP_PSM_SDP = 1,
@@ -195,6 +198,7 @@ typedef struct BluetoothLink {
     bool peer_reconnect;
     bool open_interrupt_after_control;
     bool defer_authentication;
+    bool retried_authentication;
     bool wait_for_peer_hid;
     bool initiated_hid;
     bool peer_hid_disconnecting;
@@ -1287,6 +1291,13 @@ static void authenticate_link(BluetoothLink *link)
     enqueue_command(HCI_AUTHENTICATION, request, sizeof(request));
 }
 
+static void defer_authentication(BluetoothLink *link)
+{
+    link->defer_authentication = true;
+    link->authenticate_at = GetTickCount() + PEER_AUTH_GRACE_MS;
+    trace("waiting for controller authentication " TRACE_PEER, TRACE_SUFFIX(link->state.address));
+}
+
 static void connection_complete(const uint8_t *data)
 {
     BluetoothLink *link = link_from_address(data + 3);
@@ -1297,16 +1308,17 @@ static void connection_complete(const uint8_t *data)
             page_failed(link, data[0]);
         }
     } else if (link && link->handle == UINT16_MAX && data[9] == 1 && !host.disconnecting) {
+        const bool xbox_reconnect = link->accepting && !link->bonding &&
+                                    (link->state.vendor_id == 0x045e ||
+                                     !strcmp(link->state.name, "Xbox Wireless Controller"));
         link->handle = get16(data + 1) & 0xfff;
         link->deadline = GetTickCount() + NEGOTIATION_MS;
         link->accepting = false;
         if (data[10] && !link->bonding) {
             enable_link(link);
-        } else if (link->open_interrupt_after_control) {
-            // Switch Pro can start security on its own. Sony pads expect
-            // the host to request authentication as soon as the link opens.
-            link->defer_authentication = true;
-            link->authenticate_at = GetTickCount() + PEER_AUTH_GRACE_MS;
+        } else if (xbox_reconnect || link->open_interrupt_after_control) {
+            // Xbox and Switch Pro can start security on an inbound link.
+            defer_authentication(link);
         } else {
             authenticate_link(link);
         }
@@ -1427,9 +1439,23 @@ static void encryption_changed(BluetoothLink *link, const uint8_t *data)
 static void authentication_complete(BluetoothLink *link, const uint8_t *data)
 {
     link->defer_authentication = false;
-    trace("authentication " TRACE_PEER " status=%02x", TRACE_SUFFIX(link->state.address), (unsigned)data[0]);
-    if (data[0]) {
-        record_error("Bluetooth authentication", data[0]);
+    const uint8_t status = data[0];
+    trace("authentication " TRACE_PEER " status=%02x", TRACE_SUFFIX(link->state.address), (unsigned)status);
+    if (status == HCI_TRANSACTION_COLLISION && !link->bonding) {
+        if (link->encrypted) {
+            return;
+        }
+        if (!link->retried_authentication) {
+            // Give the peer's transaction time to finish on this ACL link.
+            link->retried_authentication = true;
+            defer_authentication(link);
+            return;
+        }
+    }
+    if (status) {
+        record_error(status == HCI_PIN_OR_KEY_MISSING && !link->bonding ? "Link key missing. Pair again"
+                                                                       : "Bluetooth authentication",
+                     status);
         close_link(link);
     } else if (!link->encrypted) {
         uint8_t request[3] = {data[1], data[2], 1};
@@ -1714,6 +1740,9 @@ static void receive_event(const uint8_t *packet, size_t length)
         if (length == 4 && !data[0] && (link = link_from_handle(get16(data + 1)))) {
             trace("disconnected " TRACE_PEER " reason=%02x encrypted=%u reports=%u", TRACE_SUFFIX(link->state.address),
                   (unsigned)data[3], (unsigned)link->encrypted, link->state.reports);
+            if (data[3] == HCI_CONNECTION_TIMEOUT && link_ready(link) && !link->state.reports) {
+                record_error("Bluetooth timed out before input", data[3]);
+            }
             forget_link(link);
         }
         break;
