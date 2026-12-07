@@ -27,6 +27,8 @@ int xbox_hci_register(XboxBluetoothHciNotify connect, XboxBluetoothHciNotify dis
 // Retire cancelled DMA requests. Call periodically, even without a connected radio.
 void xbox_hci_poll(void);
 void xbox_hci_get_ids(const XboxBluetoothHci *radio, uint16_t *vendor, uint16_t *product);
+// Counts HCI frames discarded due to invalid USB framing since attach.
+void xbox_hci_get_discard_counts(const XboxBluetoothHci *radio, unsigned *events, unsigned *acl);
 
 // Packets omit the H4 type byte. Reads return bytes copied, zero if no complete
 // packet is available, or a USBH_ERR_* value. A small destination leaves the

@@ -18,6 +18,7 @@ typedef struct HciReceive {
     size_t capacity;
     size_t received;
     size_t expected;
+    unsigned discarded;
     bool pending;
 } HciReceive;
 
@@ -128,6 +129,12 @@ void xbox_hci_get_ids(const XboxBluetoothHci *radio, uint16_t *vendor, uint16_t 
     }
 }
 
+void xbox_hci_get_discard_counts(const XboxBluetoothHci *radio, unsigned *events, unsigned *acl)
+{
+    *events = radio->event_rx.discarded;
+    *acl = radio->acl_rx.discarded;
+}
+
 static void reset_receive(HciReceive *rx)
 {
     rx->received = 0;
@@ -145,24 +152,29 @@ static int read_packet(HciReceive *rx, bool acl, uint8_t *data, size_t capacity)
             return 0;
         }
         rx->pending = false;
-        if (transfer->status != USBH_OK || transfer->xfer_len > transfer->data_len ||
-            transfer->xfer_len > rx->capacity - rx->received) {
+        if (transfer->status != USBH_OK || transfer->xfer_len > transfer->data_len) {
             reset_receive(rx);
             return transfer->status != USBH_OK ? transfer->status : USBH_ERR_INVALID_PARAM;
         }
-        memcpy(rx->packet + rx->received, transfer->buff, transfer->xfer_len);
-        rx->received += transfer->xfer_len;
+        if (transfer->xfer_len <= rx->capacity - rx->received) {
+            memcpy(rx->packet + rx->received, transfer->buff, transfer->xfer_len);
+            rx->received += transfer->xfer_len;
+        } else {
+            ++rx->discarded;
+            reset_receive(rx);
+        }
 
         size_t header = acl ? 4 : 2;
         if (!rx->expected && rx->received >= header) {
             size_t payload = acl ? (size_t)rx->packet[2] | ((size_t)rx->packet[3] << 8) : rx->packet[1];
             rx->expected = header + payload;
         }
-        // The end of a USB HCI transfer contains exactly one complete packet.
+        // A USB short packet ends the HCI transfer. Discard bad framing at
+        // that boundary without disabling the radio or unrelated controllers.
         if ((rx->expected && (rx->received > rx->expected || rx->expected > rx->capacity)) ||
             (transfer->xfer_len < transfer->data_len && rx->received && rx->received != rx->expected)) {
+            ++rx->discarded;
             reset_receive(rx);
-            return USBH_ERR_INVALID_PARAM;
         }
     }
 
@@ -178,7 +190,8 @@ static int read_packet(HciReceive *rx, bool acl, uint8_t *data, size_t capacity)
 
     int result = xbox_usb_submit_transfer(transfer);
     rx->pending = result == USBH_OK;
-    return received ? received : result;
+    return received ? received : result == USBH_ERR_OHCI_EP_BUSY ? 0
+                                                                 : result;
 }
 
 int xbox_hci_read_event(XboxBluetoothHci *radio, uint8_t *data, size_t capacity)

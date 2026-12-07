@@ -15,6 +15,9 @@ typedef struct BluetoothBond {
     uint8_t address[BT_ADDRESS_SIZE];
     uint8_t key[BT_LINK_KEY_SIZE];
     char name[XBOX_BT_NAME_CAPACITY];
+    uint16_t vendor_id;
+    uint16_t product_id;
+    uint16_t version;
 } BluetoothBond;
 
 typedef struct BluetoothBonds {

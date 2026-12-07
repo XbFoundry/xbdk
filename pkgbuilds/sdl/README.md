@@ -106,10 +106,17 @@ input and rumble again.
 SDL opens the Bluetooth Classic host when initializing Xbox controller
 input, including in applications that initialize gamepads without video.
 Pair with `bluetooth_gamepad`, then launch another SDL title with the same
-USB Bluetooth adapter. Supported Xbox Wireless Controller Classic input
-appears as a wireless SDL gamepad using the saved bond. Other Classic HID
-devices can be inspected as raw reports in the Bluetooth sample. Bluetooth
-LE gamepad input is still pending.
+USB Bluetooth adapter. SDL uses its controller-specific drivers for Xbox
+Wireless Controller, DualSense, DualShock 4, and Switch Pro over Classic HID.
+Discovery uses the advertised device identity when present and recognizes
+standard controller names and reports as a fallback. The drivers handle
+buttons, axes, and device-specific reports such as rumble and battery level.
+The Bluetooth sample can also display raw input reports. Bluetooth LE
+gamepad input is still pending.
+
+Call `SDL_PrepareXboxBluetoothForTitleLaunch()` before switching XBEs to give
+the controllers time to close the existing radio links. The sample launcher
+and bundled samples already do this.
 
 Set `SDL_HINT_XBOX_BLUETOOTH_GAMEPADS` to `"0"` before SDL initializes USB
 when the application needs to control the USB radio itself. The `usb`

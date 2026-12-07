@@ -13,6 +13,8 @@ extern "C" {
 #define NXDK_DRIVER_DIRECTORY "drivers"
 #define NXDK_BLUETOOTH_DIRECTORY "bluetooth"
 #define NXDK_XBOX_WIRELESS_FIRMWARE "FW_ACC_00U.bin"
+#define NXDK_RTL8761BU_FIRMWARE "rtl8761bu_fw.bin"
+#define NXDK_RTL8761BU_CONFIG "rtl8761bu_config.bin"
 
 // Create E:\xbdk if needed and return a DOS path (for example, Q:\) to it.
 // The pathname is valid for the life of this title. Call during startup before

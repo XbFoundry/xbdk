@@ -1,8 +1,8 @@
-Subject: Expose paired Xbox Bluetooth Classic controllers through SDL
+Subject: Enable the Bluetooth Classic HID host on Xbox
 
 --- a/include/SDL3/SDL_xbox.h
 +++ b/include/SDL3/SDL_xbox.h
-@@ -16,6 +16,12 @@ extern "C" {
+@@ -16,6 +16,27 @@ extern "C" {
  
  typedef void (SDLCALL *SDL_XboxUSBInputCallback)(void);
  
@@ -12,47 +12,46 @@ Subject: Expose paired Xbox Bluetooth Classic controllers through SDL
 + */
 +#define SDL_HINT_XBOX_BLUETOOTH_GAMEPADS "SDL_XBOX_BLUETOOTH_GAMEPADS"
 +
++/**
++ * Acquire or release the shared USB input lock. An SDL title accessing the
++ * SDK's native USB or Bluetooth APIs can use this pair after initializing
++ * controller support. Release the lock before pumping SDL events.
++ */
++extern SDL_DECLSPEC void SDLCALL SDL_LockXboxUSBInput(void);
++extern SDL_DECLSPEC void SDLCALL SDL_UnlockXboxUSBInput(void);
++
++/**
++ * Disconnect active Bluetooth controllers before launching another XBE.
++ * Call this on the main thread just before a title change. Saved bonds are
++ * available to the next title. The call waits at most 250 milliseconds.
++ */
++extern SDL_DECLSPEC void SDLCALL SDL_PrepareXboxBluetoothForTitleLaunch(void);
++
  /**
   * Register optional USB input callbacks on the main thread before the first
   * initialization of SDL_INIT_JOYSTICK or SDL_INIT_GAMEPAD. Either may be NULL.
---- a/src/joystick/SDL_joystick.c
-+++ b/src/joystick/SDL_joystick.c
-@@ -108,6 +108,7 @@ static SDL_JoystickDriver *SDL_joystick_drivers[] = {
- #endif
- #ifdef SDL_JOYSTICK_XBOX
-     &SDL_XBOX_JoystickDriver,
-+    &SDL_XBOX_BT_JoystickDriver,
- #endif
- #if defined(SDL_JOYSTICK_DUMMY) || defined(SDL_JOYSTICK_DISABLED)
-     &SDL_DUMMY_JoystickDriver
-@@ -1425,10 +1426,13 @@ SDL_Joystick *SDL_OpenJoystick(SDL_JoystickID instance_id)
-         }
-     }
+--- a/src/joystick/hidapi/SDL_hidapi_ps5.c
++++ b/src/joystick/hidapi/SDL_hidapi_ps5.c
+@@ -405,6 +405,9 @@ static bool HIDAPI_DriverPS5_InitDevice(SDL_HIDAPI_Device *device)
  
--    // We know the initial values for HIDAPI and XInput joysticks
-+    // These drivers report common gamepad axes with triggers resting at SDL_MIN_SINT16.
-     if ((SDL_IsJoystickHIDAPI(joystick->guid) ||
-          SDL_IsJoystickXInput(joystick->guid) ||
-          SDL_IsJoystickRAWINPUT(joystick->guid) ||
-+#ifdef SDL_JOYSTICK_XBOX
-+         driver == &SDL_XBOX_BT_JoystickDriver ||
-+#endif
-          SDL_IsJoystickWGI(joystick->guid)) &&
-         joystick->naxes >= SDL_GAMEPAD_AXIS_COUNT) {
-         int left_trigger, right_trigger;
---- a/src/joystick/SDL_sysjoystick.h
-+++ b/src/joystick/SDL_sysjoystick.h
-@@ -248,6 +248,7 @@ extern SDL_JoystickDriver SDL_ANDROID_JoystickDriver;
- extern SDL_JoystickDriver SDL_BSD_JoystickDriver;
- extern SDL_JoystickDriver SDL_DARWIN_JoystickDriver;
- extern SDL_JoystickDriver SDL_XBOX_JoystickDriver;
-+extern SDL_JoystickDriver SDL_XBOX_BT_JoystickDriver;
- extern SDL_JoystickDriver SDL_DUMMY_JoystickDriver;
- extern SDL_JoystickDriver SDL_EMSCRIPTEN_JoystickDriver;
- extern SDL_JoystickDriver SDL_HAIKU_JoystickDriver;
+     // Read a report to see what mode we're in
+     size = SDL_hid_read_timeout(device->dev, data, sizeof(data), 16);
++    // Give the link its normal timeout before the first joystick update,
++    // including when this initial read consumed the only queued report.
++    ctx->last_packet = SDL_GetTicks();
+ #ifdef DEBUG_PS5_PROTOCOL
+     if (size > 0) {
+         HIDAPI_DumpPacket("PS5 first packet: size = %d", data, size);
 --- a/src/nxdk/joystick/SDL_xboxjoystick.c
 +++ b/src/nxdk/joystick/SDL_xboxjoystick.c
-@@ -8,6 +8,7 @@
+@@ -3,11 +3,14 @@
+ // SPDX-FileCopyrightText: 2025 Ryan Wendland
+ 
+ #include "SDL_xboxjoystick.h"
++#include <SDL3/SDL_atomic.h>
+ #include <SDL3/SDL_gamepad.h>
++#include <SDL3/SDL_thread.h>
+ #include <SDL3/SDL_timer.h>
  #include <SDL3/SDL_xbox.h>
  
  #include <assert.h>
@@ -60,275 +59,120 @@ Subject: Expose paired Xbox Bluetooth Classic controllers through SDL
  #include <usbh_lib.h>
  
  #include <usb/libusbohci/inc/hub.h>
-@@ -69,6 +70,7 @@ typedef struct joystick_hwdata
- 
- static Sint32 parse_input_data(xid_dev_t *xid_dev, PXINPUT_GAMEPAD controller, const Uint8 *rdata);
- static Sint32 SDL_XBOX_JoystickGetDevicePlayerIndex(Sint32 device_index);
-+static void SDL_XBOX_SetStandardGamepadMapping(SDL_GamepadMapping *out);
- 
- // Interrupt-safe ring buffer to push controller connection events for processing
- // on the SDL main thread
-@@ -231,6 +233,7 @@ static Sint32 xid_get_device_port(xid_dev_t *xid_dev)
+@@ -231,6 +234,9 @@
  
  static bool core_has_init;
  static bool xid_has_initialized;
 +static bool bluetooth_host_registered;
++static SDL_Thread *bluetooth_poll_thread;
++static SDL_AtomicInt bluetooth_poll_running;
  static SDL_Mutex *usb_mutex;
  static SDL_XboxUSBInputCallback usb_input_initialize;
  static SDL_XboxUSBInputCallback usb_input_pump;
-@@ -276,6 +279,9 @@ bool SDL_XBOX_InitUSB(void)
+@@ -276,6 +282,11 @@
      }
  #endif
      core_has_init = true;
++#ifndef SDL_HIDAPI_DISABLED
 +    if (SDL_GetHintBoolean(SDL_HINT_XBOX_BLUETOOTH_GAMEPADS, true)) {
 +        bluetooth_host_registered = xbox_bt_gamepads_register();
 +    }
++#endif
      if (usb_input_initialize) {
          usb_input_initialize();
      }
-@@ -749,7 +755,13 @@ static bool SDL_XBOX_JoystickGetGamepadMapping(int device_index, SDL_GamepadMapp
-         return false;
-     }
- 
--    // The XID driver reports buttons and axes in SDL gamepad order and uses a hat for the D-pad.
-+    SDL_XBOX_SetStandardGamepadMapping(out);
-+    return true;
-+}
-+
-+static void SDL_XBOX_SetStandardGamepadMapping(SDL_GamepadMapping *out)
-+{
-+    // Both Xbox drivers use SDL gamepad order and a hat for the D-pad.
-     out->a = (SDL_InputMapping){ EMappingKind_Button, SDL_GAMEPAD_BUTTON_SOUTH };
-     out->b = (SDL_InputMapping){ EMappingKind_Button, SDL_GAMEPAD_BUTTON_EAST };
-     out->x = (SDL_InputMapping){ EMappingKind_Button, SDL_GAMEPAD_BUTTON_WEST };
-@@ -770,7 +782,6 @@ static bool SDL_XBOX_JoystickGetGamepadMapping(int device_index, SDL_GamepadMapp
-     out->righty = (SDL_InputMapping){ EMappingKind_Axis, SDL_GAMEPAD_AXIS_RIGHTY };
-     out->lefttrigger = (SDL_InputMapping){ EMappingKind_Axis, SDL_GAMEPAD_AXIS_LEFT_TRIGGER };
-     out->righttrigger = (SDL_InputMapping){ EMappingKind_Axis, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER };
--    return true;
+@@ -292,6 +303,49 @@
+     SDL_UnlockMutex(usb_mutex);
  }
  
- SDL_JoystickDriver SDL_XBOX_JoystickDriver = {
-@@ -797,6 +808,222 @@ SDL_JoystickDriver SDL_XBOX_JoystickDriver = {
-     .GetGamepadMapping = SDL_XBOX_JoystickGetGamepadMapping
- };
- 
-+typedef struct XboxBluetoothJoystick
++void SDLCALL SDL_LockXboxUSBInput(void)
 +{
-+    XboxBluetoothGamepad state;
-+    SDL_JoystickID instance;
-+    bool separate_guide;
-+} XboxBluetoothJoystick;
-+
-+static XboxBluetoothJoystick bluetooth_joysticks[XBOX_BT_GAMEPAD_SLOTS];
-+
-+static XboxBluetoothJoystick *SDL_XBOX_BT_GetDevice(int index)
-+{
-+    for (int slot = 0; slot < XBOX_BT_GAMEPAD_SLOTS; ++slot) {
-+        XboxBluetoothJoystick *device = &bluetooth_joysticks[slot];
-+        if (device->instance && index-- == 0) {
-+            return device;
-+        }
-+    }
-+    return NULL;
-+}
-+
-+static bool SDL_XBOX_BT_Init(void)
-+{
-+    return SDL_XBOX_InitUSB();
-+}
-+
-+static int SDL_XBOX_BT_GetCount(void)
-+{
-+    int count = 0;
-+    for (int slot = 0; slot < XBOX_BT_GAMEPAD_SLOTS; ++slot) {
-+        count += bluetooth_joysticks[slot].instance != 0;
-+    }
-+    return count;
-+}
-+
-+static bool SDL_XBOX_BT_IsStateReport(const XboxBluetoothGamepad *state)
-+{
-+    return state->report[0] == 0x01 && state->report_size >= 16;
-+}
-+
-+static void SDL_XBOX_BT_Detect(void)
-+{
-+    if (!bluetooth_host_registered) {
-+        return;
-+    }
-+    XboxBluetoothGamepad states[XBOX_BT_GAMEPAD_SLOTS];
-+    bool connected[XBOX_BT_GAMEPAD_SLOTS];
 +    SDL_XBOX_LockUSB();
-+    xbox_bt_gamepads_poll();
-+    for (int slot = 0; slot < XBOX_BT_GAMEPAD_SLOTS; ++slot) {
-+        connected[slot] = xbox_bt_gamepads_read(slot, &states[slot]);
-+    }
++}
++
++void SDLCALL SDL_UnlockXboxUSBInput(void)
++{
 +    SDL_XBOX_UnlockUSB();
++}
 +
-+    for (int slot = 0; slot < XBOX_BT_GAMEPAD_SLOTS; ++slot) {
-+        XboxBluetoothJoystick *device = &bluetooth_joysticks[slot];
-+        const XboxBluetoothGamepad *state = &states[slot];
-+        if (device->instance && (!connected[slot] || device->state.connection_id != state->connection_id)) {
-+            const SDL_JoystickID removed = device->instance;
-+            SDL_zero(*device);
-+            SDL_PrivateJoystickRemoved(removed);
-+        }
-+        if (!connected[slot]) {
-+            continue;
-+        }
-+        if (device->instance) {
-+            device->state = *state;
-+        } else if (SDL_XBOX_BT_IsStateReport(state) && SDL_strcmp(state->name, "Xbox Wireless Controller") == 0) {
-+            device->state = *state;
-+            device->instance = SDL_GetNextObjectID();
-+            SDL_PrivateJoystickAdded(device->instance);
-+        }
++// Call with the USB mutex held. HIDAPI can advance an outstanding Bluetooth
++// read while SDL is opening a controller or waiting for a feature report.
++void SDL_XBOX_PollBluetooth(void)
++{
++    if (bluetooth_host_registered) {
++        xbox_bt_gamepads_poll();
 +    }
 +}
 +
-+static const char *SDL_XBOX_BT_GetDeviceName(int index)
++static int SDLCALL PollBluetooth(void *userdata)
 +{
-+    return "Xbox Wireless Controller (Bluetooth)";
++    (void)userdata;
++    while (SDL_GetAtomicInt(&bluetooth_poll_running)) {
++        // Authentication and HID signaling must progress even when an app
++        // renders slowly. Only the main USB poll enumerates devices.
++        SDL_XBOX_LockUSB();
++        SDL_XBOX_PollBluetooth();
++        const XboxBluetoothStatus status = xbox_bt_gamepads_status();
++        SDL_XBOX_UnlockUSB();
++        SDL_Delay(status == XBOX_BT_NO_ADAPTER || status == XBOX_BT_FAILED ? 16 : 2);
++    }
++    return 0;
 +}
 +
-+static bool SDL_XBOX_BT_IsDevicePresent(Uint16 vendor, Uint16 product, Uint16 version, const char *name)
++void SDLCALL SDL_PrepareXboxBluetoothForTitleLaunch(void)
 +{
-+    // This hook de-duplicates USB vendors/products. The Classic host has no USB identity.
-+    return false;
-+}
-+
-+static int SDL_XBOX_BT_GetDevicePlayerIndex(int index)
-+{
-+    return -1;
-+}
-+
-+static void SDL_XBOX_BT_SetDevicePlayerIndex(int index, int player)
-+{
-+}
-+
-+static SDL_GUID SDL_XBOX_BT_GetDeviceGUID(int index)
-+{
-+    return SDL_CreateJoystickGUID(SDL_HARDWARE_BUS_BLUETOOTH, 0, 0, 0, NULL,
-+                                  SDL_XBOX_BT_GetDeviceName(index), 0, 0);
-+}
-+
-+static SDL_JoystickID SDL_XBOX_BT_GetDeviceInstanceID(int index)
-+{
-+    const XboxBluetoothJoystick *device = SDL_XBOX_BT_GetDevice(index);
-+    return device ? device->instance : 0;
-+}
-+
-+static bool SDL_XBOX_BT_Open(SDL_Joystick *joystick, int index)
-+{
-+    if (!SDL_XBOX_BT_GetDevice(index)) {
-+        return SDL_SetError("Bluetooth gamepad disconnected");
-+    }
-+    joystick->naxes = SDL_GAMEPAD_AXIS_COUNT;
-+    joystick->nbuttons = SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER + 1;
-+    joystick->nhats = 1;
-+    joystick->connection_state = SDL_JOYSTICK_CONNECTION_WIRELESS;
-+    return true;
-+}
-+
-+static void SDL_XBOX_BT_Update(SDL_Joystick *joystick)
-+{
-+    XboxBluetoothJoystick *device = NULL;
-+    for (int slot = 0; slot < XBOX_BT_GAMEPAD_SLOTS; ++slot) {
-+        if (bluetooth_joysticks[slot].instance == joystick->instance_id) {
-+            device = &bluetooth_joysticks[slot];
-+            break;
-+        }
-+    }
-+    if (!device) {
-+        return;
-+    }
-+
-+    const Uint8 *data = device->state.report;
-+    const Uint64 timestamp = SDL_GetTicksNS();
-+    if (data[0] == 0x02 && device->state.report_size >= 2) {
-+        device->separate_guide = true;
-+        SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_GUIDE, (data[1] & 1) != 0);
-+    }
-+    if (!SDL_XBOX_BT_IsStateReport(&device->state)) {
-+        return;
-+    }
-+
-+    // Xbox One S report versions follow SDL_hidapi_xboxone.c's Bluetooth layout.
-+    static const Uint8 hats[] = { SDL_HAT_CENTERED, SDL_HAT_UP, SDL_HAT_RIGHTUP,
-+        SDL_HAT_RIGHT, SDL_HAT_RIGHTDOWN, SDL_HAT_DOWN, SDL_HAT_LEFTDOWN,
-+        SDL_HAT_LEFT, SDL_HAT_LEFTUP };
-+    SDL_SendJoystickHat(timestamp, joystick, 0, data[13] < SDL_arraysize(hats) ? hats[data[13]] : SDL_HAT_CENTERED);
-+    for (int axis = SDL_GAMEPAD_AXIS_LEFTX; axis < SDL_GAMEPAD_AXIS_LEFT_TRIGGER; ++axis) {
-+        const Uint16 value = data[1 + 2 * axis] | (data[2 + 2 * axis] << 8);
-+        SDL_SendJoystickAxis(timestamp, joystick, axis, (Sint16)((int)value - 32768));
-+    }
-+    for (int axis = SDL_GAMEPAD_AXIS_LEFT_TRIGGER; axis <= SDL_GAMEPAD_AXIS_RIGHT_TRIGGER; ++axis) {
-+        const Uint16 value = data[1 + 2 * axis] | (data[2 + 2 * axis] << 8);
-+        SDL_SendJoystickAxis(timestamp, joystick, axis, value >= 1023 ? 32767 : (Sint16)((int)value * 64 - 32768));
-+    }
-+
-+    const bool old = device->state.report_size == 16;
-+    const Uint8 face = data[14];
-+    const Uint8 buttons = data[15];
-+    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_SOUTH, (face & 0x01) != 0);
-+    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_EAST, (face & 0x02) != 0);
-+    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_WEST, (face & (old ? 0x04 : 0x08)) != 0);
-+    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_NORTH, (face & (old ? 0x08 : 0x10)) != 0);
-+    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_LEFT_SHOULDER, (face & (old ? 0x10 : 0x40)) != 0);
-+    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER, (face & (old ? 0x20 : 0x80)) != 0);
-+    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_START, old ? (face & 0x80) != 0 : (buttons & 0x08) != 0);
-+    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_BACK, old ? (face & 0x40) != 0 : ((buttons & 0x04) || (data[16] & 0x01)));
-+    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_LEFT_STICK, (buttons & (old ? 0x01 : 0x20)) != 0);
-+    SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_RIGHT_STICK, (buttons & (old ? 0x02 : 0x40)) != 0);
-+    if (!old && !device->separate_guide) {
-+        SDL_SendJoystickButton(timestamp, joystick, SDL_GAMEPAD_BUTTON_GUIDE, (buttons & 0x10) != 0);
++    if (bluetooth_host_registered) {
++        SDL_XBOX_LockUSB();
++        xbox_bt_gamepads_disconnect_all();
++        SDL_XBOX_UnlockUSB();
 +    }
 +}
 +
-+static void SDL_XBOX_BT_Close(SDL_Joystick *joystick)
-+{
-+}
-+
-+static void SDL_XBOX_BT_Quit(void)
-+{
-+    SDL_zeroa(bluetooth_joysticks);
-+}
-+
-+static bool SDL_XBOX_BT_GetGamepadMapping(int index, SDL_GamepadMapping *out)
-+{
-+    if (!SDL_XBOX_BT_GetDevice(index)) {
-+        return false;
-+    }
-+    SDL_XBOX_SetStandardGamepadMapping(out);
-+    out->guide = (SDL_InputMapping){ EMappingKind_Button, SDL_GAMEPAD_BUTTON_GUIDE };
-+    return true;
-+}
-+
-+SDL_JoystickDriver SDL_XBOX_BT_JoystickDriver = {
-+    .Init = SDL_XBOX_BT_Init,
-+    .GetCount = SDL_XBOX_BT_GetCount,
-+    .Detect = SDL_XBOX_BT_Detect,
-+    .IsDevicePresent = SDL_XBOX_BT_IsDevicePresent,
-+    .GetDeviceName = SDL_XBOX_BT_GetDeviceName,
-+    .GetDevicePath = SDL_XBOX_JoystickGetDevicePath,
-+    .GetDeviceSteamVirtualGamepadSlot = SDL_XBOX_JoystickGetDeviceSteamVirtualGamepadSlot,
-+    .GetDevicePlayerIndex = SDL_XBOX_BT_GetDevicePlayerIndex,
-+    .SetDevicePlayerIndex = SDL_XBOX_BT_SetDevicePlayerIndex,
-+    .GetDeviceGUID = SDL_XBOX_BT_GetDeviceGUID,
-+    .GetDeviceInstanceID = SDL_XBOX_BT_GetDeviceInstanceID,
-+    .Open = SDL_XBOX_BT_Open,
-+    .Rumble = SDL_XBOX_JoystickRumbleTriggers,
-+    .RumbleTriggers = SDL_XBOX_JoystickRumbleTriggers,
-+    .SetLED = SDL_XBOX_JoystickSetLED,
-+    .SendEffect = SDL_XBOX_JoystickSendEffect,
-+    .SetSensorsEnabled = SDL_XBOX_JoystickSetSensorsEnabled,
-+    .Update = SDL_XBOX_BT_Update,
-+    .Close = SDL_XBOX_BT_Close,
-+    .Quit = SDL_XBOX_BT_Quit,
-+    .GetGamepadMapping = SDL_XBOX_BT_GetGamepadMapping
-+};
-+
- static Sint32 parse_input_data(xid_dev_t *xid_dev, PXINPUT_GAMEPAD controller, const Uint8 *rdata)
+ void SDL_XBOX_PollUSB(void)
  {
-     if (xid_dev == NULL || controller == NULL || rdata == NULL) {
+     // Protect XID device lists from a standalone HIDAPI enumeration on another thread.
+@@ -305,6 +359,7 @@
+         usbh_pooling_hubs();
+         last_hub_poll_ms = now;
+     }
++    SDL_XBOX_PollBluetooth();
+     SDL_XBOX_UnlockUSB();
+     if (joystick_lock) {
+         SDL_UnlockJoysticks();
+@@ -341,6 +396,14 @@
+     xid_has_initialized = true;
+     last_hub_poll_ms = SDL_GetTicks();
+     SDL_XBOX_UnlockUSB();
++    if (bluetooth_host_registered) {
++        SDL_SetAtomicInt(&bluetooth_poll_running, 1);
++        bluetooth_poll_thread = SDL_CreateThread(PollBluetooth, "XboxBluetooth", NULL);
++        if (!bluetooth_poll_thread) {
++            // USB polling on the app thread remains available.
++            SDL_ClearError();
++        }
++    }
+     return true;
+ }
+ 
+@@ -737,6 +800,11 @@
+ static void SDL_XBOX_JoystickQuit(void)
+ {
+     JOY_DBGMSG("SDL_XBOX_JoystickQuit\n");
++    if (bluetooth_poll_thread) {
++        SDL_SetAtomicInt(&bluetooth_poll_running, 0);
++        SDL_WaitThread(bluetooth_poll_thread, NULL);
++        bluetooth_poll_thread = NULL;
++    }
+     usbh_install_xid_conn_callback(NULL, NULL);
+     // We don't call usbh_core_deinit() here in case the user is using
+     // the USB stack in other parts of their application other than game controllers.
+--- a/src/nxdk/joystick/SDL_xboxjoystick.h
++++ b/src/nxdk/joystick/SDL_xboxjoystick.h
+@@ -13,6 +13,7 @@ bool SDL_XBOX_InitUSB(void);
+ void SDL_XBOX_LockUSB(void);
+ void SDL_XBOX_UnlockUSB(void);
+ void SDL_XBOX_PollUSB(void);
++void SDL_XBOX_PollBluetooth(void);
+ #ifndef SDL_HIDAPI_DISABLED
+ bool SDL_XBOX_RegisterHID(void);
+ #endif

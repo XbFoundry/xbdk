@@ -24,7 +24,15 @@ typedef struct BondSnapshotV1 {
     uint32_t checksum;
 } BondSnapshotV1;
 
-static const uint8_t magic[] = {'X', 'B', 'B', '2'};
+typedef struct BondSnapshotV2 {
+    uint8_t magic[4];
+    uint32_t generation;
+    uint32_t count;
+    uint8_t entries[BT_BOND_LIMIT][BT_ADDRESS_SIZE + BT_LINK_KEY_SIZE + XBOX_BT_NAME_CAPACITY];
+    uint32_t checksum;
+} BondSnapshotV2;
+
+static const uint8_t magic[] = {'X', 'B', 'B', '3'};
 
 static uint32_t checksum(const void *snapshot, size_t size)
 {
@@ -38,19 +46,41 @@ static uint32_t checksum(const void *snapshot, size_t size)
 
 static bool read_snapshot(const char *path, BondSnapshot *snapshot)
 {
-    FILE *file = fopen(path, "rb");
-    if (!file) {
+    HANDLE file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (file == INVALID_HANDLE_VALUE) {
         return false;
     }
-    const size_t size = fread(snapshot, 1, sizeof(*snapshot), file);
-    const bool complete = fgetc(file) == EOF && !ferror(file);
-    fclose(file);
+    LARGE_INTEGER length;
+    DWORD size = 0;
+    // Validate the length before reading. A read past the last sector can
+    // report an I/O error on Xbox even when the snapshot itself is complete.
+    const bool complete = GetFileSizeEx(file, &length) &&
+                          (length.QuadPart == sizeof(*snapshot) ||
+                           length.QuadPart == sizeof(BondSnapshotV2) ||
+                           length.QuadPart == sizeof(BondSnapshotV1)) &&
+                          ReadFile(file, snapshot, (DWORD)length.QuadPart, &size, NULL) &&
+                          size == (DWORD)length.QuadPart;
+    CloseHandle(file);
     if (!complete || snapshot->count > BT_BOND_LIMIT) {
         return false;
     }
     if (size == sizeof(*snapshot)) {
         return !memcmp(snapshot->magic, magic, sizeof(magic)) &&
                snapshot->checksum == checksum(snapshot, offsetof(BondSnapshot, checksum));
+    }
+    if (size == sizeof(BondSnapshotV2)) {
+        BondSnapshotV2 old;
+        memcpy(&old, snapshot, sizeof(old));
+        if (memcmp(old.magic, "XBB2", 4) || old.checksum != checksum(&old, offsetof(BondSnapshotV2, checksum))) {
+            return false;
+        }
+        memset(snapshot->entries, 0, sizeof(snapshot->entries));
+        for (unsigned i = 0; i < old.count; ++i) {
+            memcpy(snapshot->entries[i].address, old.entries[i], BT_ADDRESS_SIZE);
+            memcpy(snapshot->entries[i].key, old.entries[i] + BT_ADDRESS_SIZE, BT_LINK_KEY_SIZE);
+            memcpy(snapshot->entries[i].name, old.entries[i] + BT_ADDRESS_SIZE + BT_LINK_KEY_SIZE, XBOX_BT_NAME_CAPACITY);
+        }
+        return true;
     }
     if (size == sizeof(BondSnapshotV1)) {
         BondSnapshotV1 old;

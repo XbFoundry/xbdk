@@ -412,7 +412,7 @@ int main(void)
         pb_reset();
         pb_fill(0, 0, 640, 480, 0);
         pb_erase_text_screen();
-        pb_printat(1, TEXT_LEFT, "USB gamepad test    Start selects a pad");
+        pb_printat(1, TEXT_LEFT, "Gamepad test    Start selects a pad");
 #ifdef XBDK_SAMPLE_BUNDLE
         pb_printat(15, TEXT_LEFT, "Quit: Start+Back+LT+RT+LB+RB (White/Black)");
 #endif
@@ -420,7 +420,7 @@ int main(void)
             show_gamepad(pad, clicks, trigger_feedback);
             pb_printat(14, TEXT_LEFT, "%s", result);
         } else {
-            pb_printat(3, TEXT_LEFT, "Connect a USB controller.");
+            pb_printat(3, TEXT_LEFT, "Connect or wake a controller.");
         }
         pb_draw_text_screen();
         while (pb_busy())
