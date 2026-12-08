@@ -258,7 +258,7 @@ static void show_gamepads(void)
     }
     if (!firmware_rows) {
         const char *logging = xbox_bt_gamepads_trace_enabled() ? "Logging reconnects. Menu stops."
-                                                              : "Menu starts reconnect logging.";
+                                                               : "Menu starts reconnect logging.";
         pb_printat(14, LEFT_MARGIN, "%s", notice ? notice : logging);
     }
     const int last_row = firmware_rows ? FIRMWARE_ROW : 14;
