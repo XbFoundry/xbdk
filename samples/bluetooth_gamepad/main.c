@@ -15,7 +15,8 @@
 
 enum { LEFT_MARGIN = 5,
        DEVICES_PER_PAGE = 6,
-       FIRMWARE_ROW = 13 };
+       FIRST_REPORT_ROW = 6,
+       FIRMWARE_ROW = FIRST_REPORT_ROW + XBOX_BT_GAMEPAD_SLOTS };
 
 typedef enum Page {
     REPORTS,
@@ -247,32 +248,47 @@ static void show_devices(void)
 static void show_gamepads(void)
 {
     pb_printat(4, LEFT_MARGIN, "Y scans for gamepads. X shows saved.");
-    pb_printat(5, LEFT_MARGIN, "Bonds %u   %s", xbox_bt_gamepads_bonds(),
-               xbox_bt_gamepads_bonds_persistent() ? "E:\\xbdk\\bluetooth" : "Session only");
-    pb_printat(6, LEFT_MARGIN, "%s", notice ? notice : xbox_bt_gamepads_trace_enabled() ? "Logging reconnects. Menu stops."
-                                                                                        : "Menu starts reconnect logging.");
     const int firmware_rows = firmwareUiDraw(offer_firmware(), "RB/Black downloads Realtek firmware",
                                              FIRMWARE_ROW, LEFT_MARGIN);
-    const int last_row = firmware_rows ? FIRMWARE_ROW : 15;
-    int row = 7;
-    for (unsigned slot = 0; slot < XBOX_BT_GAMEPAD_SLOTS && row < last_row; ++slot) {
-        XboxBluetoothGamepad pad;
-        if (!xbox_bt_gamepads_read(slot, &pad)) {
+    if (firmware_rows && notice) {
+        pb_printat(5, LEFT_MARGIN, "%s", notice);
+    } else {
+        pb_printat(5, LEFT_MARGIN, "Bonds %u   %s", xbox_bt_gamepads_bonds(),
+                   xbox_bt_gamepads_bonds_persistent() ? "E:\\xbdk\\bluetooth" : "Session only");
+    }
+    if (!firmware_rows) {
+        const char *logging = xbox_bt_gamepads_trace_enabled() ? "Logging reconnects. Menu stops."
+                                                               : "Menu starts reconnect logging.";
+        pb_printat(14, LEFT_MARGIN, "%s", notice ? notice : logging);
+    }
+    const int last_row = firmware_rows ? FIRMWARE_ROW : 14;
+    XboxBluetoothGamepad pads[XBOX_BT_GAMEPAD_SLOTS];
+    bool connected[XBOX_BT_GAMEPAD_SLOTS];
+    int detail_rows = last_row - FIRST_REPORT_ROW;
+    for (unsigned slot = 0; slot < XBOX_BT_GAMEPAD_SLOTS; ++slot) {
+        connected[slot] = xbox_bt_gamepads_read(slot, &pads[slot]);
+        detail_rows -= connected[slot];
+    }
+    int row = FIRST_REPORT_ROW;
+    for (unsigned slot = 0; slot < XBOX_BT_GAMEPAD_SLOTS; ++slot) {
+        if (!connected[slot]) {
             continue;
         }
+        const XboxBluetoothGamepad *pad = &pads[slot];
         pb_printat(row++, LEFT_MARGIN, "%u  %.25s  Reports %u", slot + 1,
-                   pad.name[0] ? pad.name : "Bluetooth gamepad", pad.reports);
-        if (pad.report_size && row < last_row) {
+                   pad->name[0] ? pad->name : "Bluetooth gamepad", pad->reports);
+        if (pad->report_size && detail_rows > 0) {
             char bytes[28];
-            const unsigned shown = pad.report_size < 9 ? pad.report_size : 9;
+            const unsigned shown = pad->report_size < 9 ? pad->report_size : 9;
             for (unsigned i = 0; i < shown; ++i) {
-                snprintf(bytes + 3 * i, 4, "%02x ", pad.report[i]);
+                snprintf(bytes + 3 * i, 4, "%02x ", pad->report[i]);
             }
-            pb_printat(row++, LEFT_MARGIN, "%3u bytes %s", pad.report_size, bytes);
+            pb_printat(row++, LEFT_MARGIN, "%3u bytes %s", pad->report_size, bytes);
+            --detail_rows;
         }
     }
-    if (row == 7) {
-        pb_printat(7, LEFT_MARGIN, "Waiting for gamepad input.");
+    if (row == FIRST_REPORT_ROW) {
+        pb_printat(FIRST_REPORT_ROW, LEFT_MARGIN, "Waiting for gamepad input.");
     }
     const char *error = xbox_bt_gamepads_error();
     if (*error && !firmware_rows) {

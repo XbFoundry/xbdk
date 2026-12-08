@@ -31,7 +31,9 @@ or the maximum number of XID devices.
 ## Bluetooth Classic gamepads
 
 `btgamepad.h` provides a Bluetooth Classic HID host over one USB Bluetooth
-radio. SDL starts and polls it automatically. Applications using the host
+radio. XBDK supports up to seven active gamepads. Adapters with a lower
+connection limit can still be used up to their own limit.
+SDL starts and polls it automatically. Applications using the host
 directly can register it after starting USB and poll it on the USB thread.
 The API lists discovered candidates and saved bonds, pairs with a selected
 address, forgets a saved bond, and exchanges HID input, output, and control
@@ -46,8 +48,11 @@ the selected device using its saved bond, or press **A** twice to forget it.
 
 Titles using the SDK store Bluetooth Classic bonds in `E:\xbdk\bluetooth` by
 the USB adapter's Bluetooth address. Use the same radio in another title to
-reuse its bonds. The host saves the controller identity with each bond.
-Older bond files remain readable. Wake a paired DualSense or Switch Pro
+reuse its bonds. The saved list grows as controllers are paired. To pair another
+controller when all seven slots are in use, disconnect one first.
+The host saves the controller identity with each bond. The new format uses
+separate files, so pair controllers again after upgrading from the old format.
+Wake a paired DualSense or Switch Pro
 with PS or Home to let it reconnect. The radio accepts pages from saved
 devices and also periodically pages Xbox controllers. Two snapshots retain
 the last complete copy after an interrupted write.

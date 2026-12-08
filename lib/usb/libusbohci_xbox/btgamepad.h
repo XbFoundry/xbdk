@@ -10,7 +10,7 @@
 extern "C" {
 #endif
 
-enum { XBOX_BT_GAMEPAD_SLOTS = 4,
+enum { XBOX_BT_GAMEPAD_SLOTS = 7,
        XBOX_BT_HID_REPORT_CAPACITY = 128,
        XBOX_BT_ADDRESS_SIZE = 6,
        XBOX_BT_NAME_CAPACITY = 48 };
