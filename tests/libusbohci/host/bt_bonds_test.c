@@ -13,8 +13,11 @@ static bool shared_storage = true;
 
 void *bt_test_malloc(size_t size)
 {
-    if (allocations_until_failure && --allocations_until_failure == 0) {
-        return NULL;
+    if (allocations_until_failure) {
+        --allocations_until_failure;
+        if (!allocations_until_failure) {
+            return NULL;
+        }
     }
     return malloc(size);
 }
@@ -45,8 +48,9 @@ HANDLE CreateFileA(const char *path, DWORD access, DWORD share, void *security, 
     (void)flags;
     (void)template_file;
     const char prefix[] = "Q:\\bluetooth\\";
-    assert(strncmp(path, prefix, sizeof(prefix) - 1) == 0);
-    const char *filename = path + sizeof(prefix) - 1;
+    const size_t prefix_length = strlen(prefix);
+    assert(strncmp(path, prefix, prefix_length) == 0);
+    const char *filename = path + prefix_length;
     if (access == GENERIC_WRITE && disposition == CREATE_ALWAYS) {
         ++writes;
         return fopen(filename, "wb");
