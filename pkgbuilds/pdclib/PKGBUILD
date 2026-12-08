@@ -2,8 +2,8 @@
 
 pkgname=pdclib
 pkgver=${XBDK_SDK_VERSION:-0}
-pkgrel=1
-pkgdesc='C standard library sources and headers for Xbox development'
+pkgrel=2
+pkgdesc='C standard library sources and headers'
 arch=('xbox')
 url='https://github.com/XboxDev/nxdk-pdclib'
 license=('CC0-1.0')

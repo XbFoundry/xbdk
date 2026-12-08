@@ -2,8 +2,8 @@
 
 pkgname=bcrypt
 pkgver=${XBDK_SDK_VERSION:-0}
-pkgrel=1
-pkgdesc='Windows-compatible BCryptGenRandom for Xbox applications'
+pkgrel=2
+pkgdesc='Windows-compatible BCryptGenRandom API'
 arch=('xbox')
 url='https://github.com/XbFoundry/xbdk'
 license=('MIT')

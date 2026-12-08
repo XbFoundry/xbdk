@@ -66,7 +66,7 @@ sample directory. xbdk supports automatic
 [creation of ISO files](https://github.com/XboxDev/nxdk/wiki/Create-an-XISO).
 
 To build all samples, install `cxxmcp`, `driver-firmware`, `jitterentropy`,
-`libusbohci`, `lwip`, `openssl`, `sdl_image`, `sdl_ttf`, and `xbox-wireless`
+`libcurl`, `libusbohci`, `lwip`, `openssl`, `sdl_image`, `sdl_ttf`, and `xbox-wireless`
 alongside the SDK. Activate the SDK, then run `sh samples/build.sh bundle 4`
 from the repository root to write the ZIP and ISO to `.work/samples/`. Use
 `standalone` to build each sample in its own directory or `all` for both builds.
@@ -169,6 +169,7 @@ prefix, such as `$PWD/.work/packages/opt/xbfoundry/xbox`. The SDK's
 projects can request package modules with `NXDK_PACKAGES`.
 
 See the [lwIP package documentation](pkgbuilds/lwip/README.md) for Xbox networking.
+See the [HTTPS sample](samples/https/README.md) for verified requests and CA bundle deployment.
 See the [USB package documentation](pkgbuilds/libusbohci/README.md) for Xbox USB support and class-driver options.
 See the [SDL package documentation](pkgbuilds/sdl/README.md) for the SDL samples and migration guidance.
 
@@ -294,20 +295,31 @@ Code Overview
 * `lib/winapi` - Xbox specific implementations of common useful WinAPI-functions.
 * `lib/xboxkrnl` - Header and import library for interfacing with the Xbox kernel.
 * `lib/xboxrt` - Miscellaneous functionality for debugging etc.
-* `pkgbuilds` - Recipes for Xbox packages.
-  * [`bcrypt`](pkgbuilds/bcrypt/) - Provides the Windows `BCryptGenRandom` API for Xbox applications.
+* `pkgbuilds` - SDK package recipes.
+  * [`bcrypt`](pkgbuilds/bcrypt/) - Provides the Windows-compatible `BCryptGenRandom` API.
+  * [`ca-certificates`](pkgbuilds/ca-certificates/) - Mozilla CA roots for TLS server authentication.
+  * [`cxxmcp`](pkgbuilds/cxxmcp/) - Embeds an MCP protocol and server library in C++ applications.
+  * [`driver-firmware`](pkgbuilds/driver-firmware/) - Downloads and verifies pinned driver firmware on demand.
   * [`ffmpeg`](pkgbuilds/ffmpeg/) -
-    Decodes audio and video, reads media containers, scales video, and resamples audio for Xbox playback.
-  * [`freetype`](pkgbuilds/freetype/) - Rasterizes fonts for text rendering on Xbox, including through SDL_ttf.
-  * [`googletest`](pkgbuilds/googletest/) - Runs C++ unit tests and mocks on Xbox and in xemu.
+    Decodes audio and video, reads media containers, scales video, and resamples audio.
+  * [`freetype`](pkgbuilds/freetype/) - Rasterizes fonts for text rendering, including through SDL_ttf.
+  * [`googletest`](pkgbuilds/googletest/) - Provides a C++ unit testing and mocking framework.
+  * [`jitterentropy`](pkgbuilds/jitterentropy/) - Provides an opt-in entropy source based on CPU timing jitter.
+  * [`libcurl`](pkgbuilds/libcurl/) - Provides HTTP and verified HTTPS over lwIP.
+  * [`libcxx`](pkgbuilds/libcxx/) - LLVM C++ standard library sources and headers.
   * [`libjpeg-turbo`](pkgbuilds/libjpeg-turbo/) - Encodes and decodes JPEG images, including JPEG support for SDL_image.
   * [`libpng`](pkgbuilds/libpng/) - Reads and writes PNG images, including PNG support for SDL_image.
-  * [`libusbohci`](pkgbuilds/libusbohci/) - USB support for the Xbox, including controllers and optional USB classes.
-  * [`lwip`](pkgbuilds/lwip/) - Network stack for the Xbox based on lwIP.
-  * [`openssl`](pkgbuilds/openssl/) - Provides TLS and general-purpose cryptography for Xbox applications.
-  * [`sdl`](pkgbuilds/sdl/) - Xbox port of SDL3 for input, audio, and 2D graphics.
-  * [`sdl_image`](pkgbuilds/sdl_image/) - Loads images such as PNG and JPEG for SDL3 applications.
-  * [`sdl_ttf`](pkgbuilds/sdl_ttf/) - Xbox port of SDL_ttf for rendering TrueType and other fonts in SDL3 applications.
+  * [`libusbohci`](pkgbuilds/libusbohci/) - USB host library with OHCI, XID, and optional USB class drivers.
+  * [`lwip`](pkgbuilds/lwip/) - Lightweight TCP/IP stack with Ethernet integration.
+  * [`openssl`](pkgbuilds/openssl/) - Provides TLS and general-purpose cryptography.
+  * [`pdclib`](pkgbuilds/pdclib/) - C standard library sources and headers.
+  * [`sdl`](pkgbuilds/sdl/) - SDL3 library for input, audio, and graphics.
+  * [`sdl_image`](pkgbuilds/sdl_image/) - Loads PNG, JPEG, and other image formats for SDL.
+  * [`sdl_ttf`](pkgbuilds/sdl_ttf/) - Renders TrueType and other fonts for SDL.
+  * [`ttf-vegur`](pkgbuilds/ttf-vegur/) - Vegur Regular font used by the SDL_ttf sample.
+  * [`xbdk`](pkgbuilds/xbdk/) - XBDK runtime sources, tooling, and build system.
+  * [`xbdk-compiler`](pkgbuilds/xbdk-compiler/) - Compiler, linker, and build environment wrappers.
+  * [`xbox-wireless`](pkgbuilds/xbox-wireless/) - Radio and gamepad driver for the Xbox Wireless Adapter.
   * [`zlib`](pkgbuilds/zlib/) - Compresses and decompresses DEFLATE data, including PNG image data through libpng.
 * `samples/` - Sample applications to get started.
 * `tools/cxbe` - Simple converter for PE executables to the Xbox executable format, from OpenXDK.

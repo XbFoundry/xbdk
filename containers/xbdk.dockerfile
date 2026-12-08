@@ -39,6 +39,8 @@ COPY pkgbuilds/lwip/ /sdk/pkgbuilds/lwip/
 COPY pkgbuilds/cxxmcp/ /sdk/pkgbuilds/cxxmcp/
 COPY pkgbuilds/jitterentropy/ /sdk/pkgbuilds/jitterentropy/
 COPY pkgbuilds/openssl/ /sdk/pkgbuilds/openssl/
+COPY pkgbuilds/ca-certificates/ /sdk/pkgbuilds/ca-certificates/
+COPY pkgbuilds/libcurl/ /sdk/pkgbuilds/libcurl/
 COPY pkgbuilds/driver-firmware/ /sdk/pkgbuilds/driver-firmware/
 COPY pkgbuilds/libusbohci/ /sdk/pkgbuilds/libusbohci/
 COPY pkgbuilds/libpng/ /sdk/pkgbuilds/libpng/
@@ -60,6 +62,7 @@ RUN useradd --create-home packager \
         cxxmcp \
         driver-firmware \
         jitterentropy \
+        libcurl \
         libusbohci \
         lwip \
         openssl \

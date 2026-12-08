@@ -1,0 +1,86 @@
+# Maintainer: XbFoundry (https://github.com/XbFoundry/xbdk/issues)
+
+pkgname=libcurl
+pkgver=8.23.0
+pkgrel=1
+pkgdesc='HTTP and HTTPS transfer library'
+arch=('xbox')
+url='https://curl.se/libcurl/'
+license=('curl')
+depends=(
+    'ca-certificates'
+    'lwip'
+    'openssl'
+)
+makedepends=(
+    'xbdk'
+    'clang'
+    'llvm'
+    'make'
+    'patch'
+)
+options=(
+    'staticlibs'
+    '!strip'
+    '!debug'
+    '!lto'
+    '!buildflags'
+)
+source=(
+    "https://curl.se/download/curl-$pkgver.tar.xz"
+    '0001-xbdk-platform.patch'
+    'curl.mk'
+    'curl_config.h'
+)
+sha256sums=(
+    '8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5'
+    '4c8bc73cb0993e9e614fe080aac2bbb95a83246fa18584f12066dc223d3178ab'
+    'ee0e8f618566a3500df108fa9653046817c25643c0995b73d2ad2ae41eb341ec'
+    'f4658ce2ec17e9bc317bdf34a65ef87f628a04daa4fd623ea0813435f39a24c8'
+)
+
+prepare() {
+    cd "$srcdir/curl-$pkgver"
+    patch -Np1 --fuzz=0 -i "$srcdir/0001-xbdk-platform.patch"
+    install -m644 "$srcdir/curl_config.h" lib/
+}
+
+build() {
+    export PATH="${NXDK_DIR:?Prepare the XBDK SDK before building this package}/bin:$PATH"
+    : "${XBOX_PACKAGE_PREFIX:?Install the target XBDK packages first}"
+    cd "$srcdir/curl-$pkgver"
+    make -f "$srcdir/curl.mk"
+}
+
+check() {
+    cd "$srcdir/curl-$pkgver"
+    local symbols symbol
+    symbols=$(llvm-nm --defined-only --extern-only --format=posix libcurl.lib)
+    for symbol in _curl_easy_init _curl_easy_perform _curl_multi_poll; do
+        if ! grep -q "^${symbol} " <<< "$symbols"; then
+            printf 'libcurl archive is missing %s\n' "$symbol" >&2
+            return 1
+        fi
+    done
+}
+
+package() {
+    local prefix=$pkgdir${XBOX_PREFIX:-/opt/xbfoundry/xbox}
+    cd "$srcdir/curl-$pkgver"
+    install -Dm644 -t "$prefix/lib" libcurl.lib
+    install -Dm644 -t "$prefix/include/curl" include/curl/*.h
+    install -Dm644 COPYING "$prefix/share/licenses/$pkgname/COPYING"
+    install -d "$prefix/lib/pkgconfig"
+    cat > "$prefix/lib/pkgconfig/$pkgname.pc" <<EOF
+prefix=\${pcfiledir}/../..
+libdir=\${prefix}/lib
+includedir=\${prefix}/include
+
+Name: libcurl
+Description: $pkgdesc
+Version: $pkgver
+Requires.private: ca-certificates openssl lwip
+Libs: \${libdir}/libcurl.lib
+Cflags: -I\${includedir} -DCURL_STATICLIB
+EOF
+}

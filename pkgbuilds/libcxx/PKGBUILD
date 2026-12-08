@@ -2,8 +2,8 @@
 
 pkgname=libcxx
 pkgver=${XBDK_SDK_VERSION:-0}
-pkgrel=2
-pkgdesc='LLVM C++ standard library sources and headers for Xbox development'
+pkgrel=3
+pkgdesc='LLVM C++ standard library sources and headers'
 arch=('xbox')
 url='https://github.com/XboxDev/nxdk-libcxx'
 license=('Apache-2.0 WITH LLVM-exception')

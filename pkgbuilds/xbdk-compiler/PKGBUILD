@@ -2,8 +2,8 @@
 
 pkgname=xbdk-compiler
 pkgver=${XBDK_SDK_VERSION:-0}
-pkgrel=1
-pkgdesc='Compiler, linker, and build environment wrappers for Xbox development'
+pkgrel=2
+pkgdesc='Compiler, linker, and build environment wrappers for XBDK'
 arch=('xbox')
 url='https://github.com/XbFoundry/xbdk'
 license=('CC0-1.0')
