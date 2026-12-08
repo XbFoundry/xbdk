@@ -1356,7 +1356,9 @@ static void commit_link_key(BluetoothLink *link)
         bond.vendor_id = link->state.vendor_id;
         bond.product_id = link->state.product_id;
         bond.version = link->state.version;
-        bt_bonds_save(&host.bonds, &bond);
+        if (!bt_bonds_save(&host.bonds, &bond)) {
+            trace("could not save Bluetooth pairing");
+        }
         memset(link->key, 0, sizeof(link->key));
         link->have_key = false;
     }
@@ -1766,7 +1768,9 @@ static void receive_event(const uint8_t *packet, size_t length)
             if (link->encrypted && bond && strcmp(bond->name, link->state.name)) {
                 BluetoothBond named = *bond;
                 memcpy(named.name, link->state.name, sizeof(named.name));
-                bt_bonds_save(&host.bonds, &named);
+                if (!bt_bonds_save(&host.bonds, &named)) {
+                    trace("could not update saved Bluetooth name");
+                }
             }
         } else {
             trace("remote name " TRACE_PEER " unavailable status=%02x", TRACE_SUFFIX(link->state.address),
@@ -1973,6 +1977,7 @@ static void adapter_disconnected(XboxBluetoothHci *radio, void *userdata)
     if (radio == host.radio) {
         trace("adapter removed");
         free(host.realtek_patch);
+        bt_bonds_clear(&host.bonds);
         memset(&host, 0, sizeof(host));
     }
 }

@@ -10,7 +10,7 @@
 #include <SDL3/SDL_main.h>
 
 typedef struct SampleGamepads {
-    SDL_Gamepad *pads[4];
+    SDL_Gamepad **pads;
     size_t count;
 } SampleGamepads;
 
@@ -19,6 +19,7 @@ static inline const SampleGamepads *sampleGamepads(void)
     static bool attempted = false;
     static bool initialized = false;
     static SampleGamepads gamepads;
+    static size_t capacity;
     static Uint64 nextPoll;
 
     if (!attempted) {
@@ -49,7 +50,14 @@ static inline const SampleGamepads *sampleGamepads(void)
 
     int count = 0;
     SDL_JoystickID *ids = SDL_GetGamepads(&count);
-    for (int index = 0; index < count && gamepads.count < SDL_arraysize(gamepads.pads); ++index) {
+    if (ids && (size_t)count > capacity) {
+        SDL_Gamepad **pads = (SDL_Gamepad **)SDL_realloc(gamepads.pads, (size_t)count * sizeof(*pads));
+        if (pads) {
+            gamepads.pads = pads;
+            capacity = count;
+        }
+    }
+    for (int index = 0; ids && index < count && gamepads.count < capacity; ++index) {
         size_t slot = 0;
         while (slot < gamepads.count && SDL_GetGamepadID(gamepads.pads[slot]) != ids[index]) {
             ++slot;
