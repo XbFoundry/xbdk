@@ -26,6 +26,7 @@ typedef struct BluetoothBonds {
     unsigned capacity;
     BluetoothBond *entries;
     bool persistent;
+    bool writes_blocked;
 } BluetoothBonds;
 
 void bt_bonds_load(BluetoothBonds *bonds, const uint8_t radio_address[BT_ADDRESS_SIZE]);

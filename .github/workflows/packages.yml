@@ -58,13 +58,14 @@ jobs:
           persist-credentials: false
           fetch-depth: 0
 
-      - name: Check Bash syntax and test xemu JUnit parser
+      - name: Check Bash syntax and run host tests
         run: |
           for script in install.sh scripts/*.sh targets/*.conf containers/*/*.sh \
             share/xbdk/prepare-sdk.sh tests/googletest/run-in-xemu.sh tests/installed-sdk/build.sh; do
             bash -n "$script"
           done
           python -B tests/test_xemu_runner.py
+          bash tests/libusbohci/host/run.sh
 
       - name: Checkout pinned SDK submodules
         run: git -c safe.directory="$PWD" submodule update --init --recursive --depth 1 --jobs 8

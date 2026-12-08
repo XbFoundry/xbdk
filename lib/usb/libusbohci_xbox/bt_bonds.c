@@ -112,7 +112,7 @@ void bt_bonds_load(BluetoothBonds *bonds, const uint8_t radio_address[BT_ADDRESS
     }
 
     char directory[32];
-    snprintf(directory, sizeof(directory), "%s\\" NXDK_BLUETOOTH_DIRECTORY, root);
+    snprintf(directory, sizeof(directory), "%s" NXDK_BLUETOOTH_DIRECTORY, root);
     const DWORD attributes = GetFileAttributesA(directory);
     if (attributes == INVALID_FILE_ATTRIBUTES) {
         if (!CreateDirectoryA(directory, NULL)) {
@@ -132,11 +132,9 @@ void bt_bonds_load(BluetoothBonds *bonds, const uint8_t radio_address[BT_ADDRESS
         bonds->path[suffix] = '0' + i;
         results[i] = read_snapshot(bonds->path, &snapshots[i]);
     }
-    bonds->persistent = results[0] != SNAPSHOT_NO_MEMORY && results[1] != SNAPSHOT_NO_MEMORY;
-    if (!bonds->persistent) {
-        // Avoid replacing a snapshot we may have been unable to load.
-        bonds->path[0] = '\0';
-    }
+    // Avoid replacing a snapshot we may have been unable to load.
+    bonds->writes_blocked = results[0] == SNAPSHOT_NO_MEMORY || results[1] == SNAPSHOT_NO_MEMORY;
+    bonds->persistent = !bonds->writes_blocked;
     const bool first_valid = results[0] == SNAPSHOT_VALID;
     const bool second_valid = results[1] == SNAPSHOT_VALID;
     if (!first_valid && !second_valid) {
@@ -166,6 +164,9 @@ const BluetoothBond *bt_bonds_find(const BluetoothBonds *bonds, const uint8_t ad
 
 static bool write_snapshot(BluetoothBonds *bonds)
 {
+    if (bonds->writes_blocked) {
+        return false;
+    }
     if (!bonds->path[0]) {
         return true;
     }

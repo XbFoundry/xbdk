@@ -4,3 +4,5 @@ NXDK_USB_ENABLE_HID = y
 NXDK_USB_ENABLE_MSC = y
 NXDK_USB_ENABLE_UAC = y
 NXDK_USB_ENABLE_UVC = y
+
+libusbohci/smoke.obj: CXXFLAGS += -I"$(GUEST_SOURCE_ROOT)/lib/usb/libusbohci_xbox"
