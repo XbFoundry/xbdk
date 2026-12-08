@@ -6,6 +6,7 @@
 #include <driver-firmware.h>
 #include <hal/debug.h>
 #include <hal/video.h>
+#include <nxdk/ca-certificates-update.h>
 #include <nxdk/configsector.h>
 #include <nxdk/entropy.h>
 #include <nxdk/jitterentropy.h>
@@ -64,10 +65,15 @@ int main(void)
     const nx_net_parameters_t dhcp = {.ipv4_mode = NX_NET_DHCP};
     nxdk_network_config_sector_t saved;
     unsigned char probe;
-    if (nxSetEntropySource(nxJitterEntropy) || RAND_bytes(&probe, sizeof(probe)) != 1) {
+    const bool entropy_ready = nxSetEntropySource(nxJitterEntropy) == 0 && RAND_bytes(&probe, sizeof(probe)) == 1;
+    const bool network_ready = entropy_ready && nxNetInit(nxLoadNetworkConfig(&saved) ? NULL : &dhcp) == 0;
+    const NxCaCertificatesResult trust = nxInitCaCertificates();
+    if (!entropy_ready) {
         debugPrint("The configured entropy source failed.\n");
-    } else if (nxNetInit(nxLoadNetworkConfig(&saved) ? NULL : &dhcp)) {
+    } else if (!network_ready) {
         debugPrint("Could not initialize networking.\n");
+    } else if (trust == NX_CA_CERTIFICATES_UNAVAILABLE) {
+        debugPrint("Could not initialize the shared CA certificates.\n");
     } else if (curl_global_init(CURL_GLOBAL_DEFAULT) != CURLE_OK) {
         debugPrint("Could not initialize libcurl.\n");
     } else {

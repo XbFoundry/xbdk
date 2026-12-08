@@ -3,7 +3,7 @@
 From an activated XBDK SDK, install the dependencies and build the sample.
 
 ```sh
-xbdk-pacman -Syu libcurl driver-firmware jitterentropy sdl
+xbdk-pacman -Syu ca-certificates-update libcurl driver-firmware jitterentropy sdl
 make -C samples/https
 ```
 
@@ -13,10 +13,11 @@ archives. For the reusable [fetch code](fetch.c), the relevant flags come from
 release table, the example entropy callback, and SDL gamepad input.
 
 Load the resulting ISO in xemu or deploy the contents of `samples/https/bin`
-together to the Xbox. Install the
-[shared CA bundle](../../pkgbuilds/ca-certificates/README.md) once at
-`E:\xbdk\certs` on the console or virtual disk. Enable networking and set the
-Xbox clock to the current date and time before fetching. The
+together to the Xbox. The sample calls
+[`nxInitCaCertificates()`](../../pkgbuilds/ca-certificates-update/README.md)
+at startup to install or refresh the shared bundle at `E:\xbdk\certs`.
+Enable networking and set the Xbox clock to the current date and time before
+fetching. The
 sample checks its entropy source through OpenSSL before starting TLS. See the
 [jitterentropy documentation](../../pkgbuilds/jitterentropy/README.md) for
 target-specific entropy validation.

@@ -6,12 +6,19 @@ server-authentication roots, licensed under MPL 2.0. This PEM format carries
 the roots. Browser-specific additional constraints described by CA Extract
 are outside this format.
 
-## Install once on the console
+## Install and refresh on the console
 
-Create `E:\xbdk\certs` on the Xbox hard drive, alongside `E:\xbdk\bluetooth`
-and `E:\xbdk\drivers`. Copy the following two SDK package files into that
-directory using your dashboard's file manager or FTP server. For xemu, use
-the virtual hard drive that will also be used to launch the titles.
+Titles can call [`nxInitCaCertificates()`](../ca-certificates-update/README.md)
+during startup to install and update the shared roots. The bundle is stored in
+`E:\xbdk\certs`, alongside `E:\xbdk\bluetooth` and `E:\xbdk\drivers`. Titles
+that use the shared store pick up updates on their next launch, regardless of
+the SDK version they were built with.
+
+### Manual installation
+
+Create `E:\xbdk\certs` on the Xbox hard drive and copy the following two SDK
+package files there using your dashboard's file manager or FTP server. For
+xemu, use the virtual hard drive that will also be used to launch the titles.
 
 ```sh
 nxdk-pkg-config --variable=bundle ca-certificates        # Upload as cacert.pem
@@ -61,8 +68,9 @@ initialize the emulated RTC from the host in xemu.
 
 ## Update the roots
 
-For an SDK update, choose a new dated CA Extract entry, confirm the published
-SHA-256, and update the version and checksum in the recipe. Users update with
-`xbdk-pacman -Syu` on the build host and replace the shared files on the
-console. Restart titles so their next verified connection loads the new
-bundle. This update works for existing titles and read-only discs.
+The initializer follows the upstream release URL directly. To refresh the
+SDK's offline seed, choose a new dated CA Extract entry, confirm the published
+SHA-256, and update the version and checksum in the recipe. Bump the
+`ca-certificates-update` package release to rebuild its embedded seed. For manual
+provisioning, update the host package with `xbdk-pacman -Syu`, then copy the
+updated files to the console as above.

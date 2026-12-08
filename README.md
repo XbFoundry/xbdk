@@ -65,7 +65,7 @@ the corresponding [CI run](https://github.com/XbFoundry/xbdk/actions/workflows/c
 sample directory. xbdk supports automatic
 [creation of ISO files](https://github.com/XboxDev/nxdk/wiki/Create-an-XISO).
 
-To build all samples, install `cxxmcp`, `driver-firmware`, `jitterentropy`,
+To build all samples, install `ca-certificates-update`, `cxxmcp`, `driver-firmware`, `jitterentropy`,
 `libcurl`, `libusbohci`, `lwip`, `openssl`, `sdl_image`, `sdl_ttf`, and `xbox-wireless`
 alongside the SDK. Activate the SDK, then run `sh samples/build.sh bundle 4`
 from the repository root to write the ZIP and ISO to `.work/samples/`. Use
@@ -170,6 +170,7 @@ projects can request package modules with `NXDK_PACKAGES`.
 
 See the [lwIP package documentation](pkgbuilds/lwip/README.md) for Xbox networking.
 See the [HTTPS sample](samples/https/README.md) for verified requests and CA bundle deployment.
+Use [`nxInitCaCertificates()`](pkgbuilds/ca-certificates-update/README.md) to install or refresh the shared CA bundle during title startup.
 See the [USB package documentation](pkgbuilds/libusbohci/README.md) for Xbox USB support and class-driver options.
 See the [SDL package documentation](pkgbuilds/sdl/README.md) for the SDL samples and migration guidance.
 
@@ -298,6 +299,7 @@ Code Overview
 * `pkgbuilds` - SDK package recipes.
   * [`bcrypt`](pkgbuilds/bcrypt/) - Provides the Windows-compatible `BCryptGenRandom` API.
   * [`ca-certificates`](pkgbuilds/ca-certificates/) - Mozilla CA roots for TLS server authentication.
+  * [`ca-certificates-update`](pkgbuilds/ca-certificates-update/) - Installs and refreshes the shared CA bundle during title startup.
   * [`cxxmcp`](pkgbuilds/cxxmcp/) - Embeds an MCP protocol and server library in C++ applications.
   * [`driver-firmware`](pkgbuilds/driver-firmware/) - Downloads and verifies pinned driver firmware on demand.
   * [`ffmpeg`](pkgbuilds/ffmpeg/) -
