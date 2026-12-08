@@ -29,19 +29,22 @@ options=(
 source=(
     "https://curl.se/download/curl-$pkgver.tar.xz"
     '0001-xbdk-platform.patch'
+    '0002-xbdk-shared-ca.patch'
     'curl.mk'
     'curl_config.h'
 )
 sha256sums=(
     '8dadd7d2536a314f982ad05a651b713f426bf7d02cc2c76cffb9796f2218e6c5'
     '4c8bc73cb0993e9e614fe080aac2bbb95a83246fa18584f12066dc223d3178ab'
+    'c2a3b02fed727bc29c755291431ec1d5052f2c454d953e013598f6c5e100cd65'
     'ee0e8f618566a3500df108fa9653046817c25643c0995b73d2ad2ae41eb341ec'
-    'f4658ce2ec17e9bc317bdf34a65ef87f628a04daa4fd623ea0813435f39a24c8'
+    'ed53c1185cbb77d110ed626cae770108f6eaf89a3f8d4c6c6547f9e1e129da1e'
 )
 
 prepare() {
     cd "$srcdir/curl-$pkgver"
     patch -Np1 --fuzz=0 -i "$srcdir/0001-xbdk-platform.patch"
+    patch -Np1 --fuzz=0 -i "$srcdir/0002-xbdk-shared-ca.patch"
     install -m644 "$srcdir/curl_config.h" lib/
 }
 

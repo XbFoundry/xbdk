@@ -6,35 +6,44 @@ server-authentication roots, licensed under MPL 2.0. This PEM format carries
 the roots. Browser-specific additional constraints described by CA Extract
 are outside this format.
 
-## Deploy with the title
+## Install once on the console
 
-Copy the package's PEM and license into the same directory as the title's XBE
-before making the XISO, ZIP, or dashboard install.
+Create `E:\xbdk\certs` on the Xbox hard drive, alongside `E:\xbdk\bluetooth`
+and `E:\xbdk\drivers`. Copy the following two SDK package files into that
+directory using your dashboard's file manager or FTP server. For xemu, use
+the virtual hard drive that will also be used to launch the titles.
 
 ```sh
-cp "$(nxdk-pkg-config --variable=bundle ca-certificates)" "$staging_dir/cacert.pem"
-cp "$(nxdk-pkg-config --variable=license ca-certificates)" "$staging_dir/ca-certificates-MPL-2.0.txt"
+nxdk-pkg-config --variable=bundle ca-certificates        # Upload as cacert.pem
+nxdk-pkg-config --variable=license_file ca-certificates  # Upload as MPL-2.0.txt
 ```
 
-XBDK mounts the running XBE's directory as `D:\` when the title links the
-SDK's automatic mount support. Makefile projects get this by default.
-CMake projects should link `XBDK::AutomountD`. On Xbox, libcurl uses
-`D:\cacert.pem` as its compiled-in CA file. The SDK leaves the copy in each
-title's deployment so a disc and a dashboard-installed application work the
-same way. The build sysroot is only the source for that copy.
+Installing the SDK package on a build host supplies the two files for this
+transfer. Each console keeps one bundle that disc and dashboard-installed
+titles can share. The console owner controls updates to that bundle.
+
+At runtime, XBDK resolves `E:\xbdk` through the same shared mount used by
+Bluetooth and driver firmware. The process may see a path such as
+`Q:\certs\cacert.pem` to the same file. Call `curl_global_init()` on the title
+thread during startup to resolve the shared path before starting workers.
+The OpenSSL backend loads the file for verified connections when the caller
+supplies no CA options.
 
 ## Use directly with OpenSSL
 
 Install `openssl` and `ca-certificates` and use both pkg-config modules.
-Load the bundle before creating the connection, check all return values, and
-report OpenSSL's error queue if loading or the handshake fails.
+Resolve the shared path on the title thread during startup. Load the bundle
+before creating the connection, check all return values, and report
+OpenSSL's error queue if loading or the handshake fails.
 
 ```c
 #include <nxdk/ca-certificates.h>
 #include <openssl/ssl.h>
 
 /* ctx was created with TLS_client_method(). */
-if (SSL_CTX_load_verify_file(ctx, XBDK_CA_CERTIFICATES_FILE) != 1)
+char ca_file[XBDK_CA_CERTIFICATES_PATH_LENGTH];
+if (!nxGetCaCertificatesPath(ca_file) ||
+    SSL_CTX_load_verify_file(ctx, ca_file) != 1)
     return false;
 SSL_CTX_set_verify(ctx, SSL_VERIFY_PEER, NULL);
 
@@ -54,6 +63,6 @@ initialize the emulated RTC from the host in xemu.
 
 For an SDK update, choose a new dated CA Extract entry, confirm the published
 SHA-256, and update the version and checksum in the recipe. Users update with
-`xbdk-pacman -Syu`, restage the PEM, and redistribute or replace the deployed
-`cacert.pem` together with its license. The static libraries can keep using the
-updated file at the same path. A read-only disc needs a rebuilt image.
+`xbdk-pacman -Syu` on the build host and replace the shared files on the
+console. Restart titles so their next verified connection loads the new
+bundle. This update works for existing titles and read-only discs.

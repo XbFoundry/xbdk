@@ -13,9 +13,10 @@ archives. For the reusable [fetch code](fetch.c), the relevant flags come from
 release table, the example entropy callback, and SDL gamepad input.
 
 Load the resulting ISO in xemu or deploy the contents of `samples/https/bin`
-together to the Xbox. The build stages `cacert.pem` and its MPL license
-beside `default.xbe`, where the TLS backend can open them. Enable networking
-and set the Xbox clock to the current date and time before fetching. The
+together to the Xbox. Install the
+[shared CA bundle](../../pkgbuilds/ca-certificates/README.md) once at
+`E:\xbdk\certs` on the console or virtual disk. Enable networking and set the
+Xbox clock to the current date and time before fetching. The
 sample checks its entropy source through OpenSSL before starting TLS. See the
 [jitterentropy documentation](../../pkgbuilds/jitterentropy/README.md) for
 target-specific entropy validation.
@@ -38,14 +39,20 @@ The current release table points to these documents.
 ## Validation
 
 The CA, libcurl, and driver-firmware recipes were built and staged with the
-Xbox SDK under MSYS2. The sample linked as an Xbox XBE and packaged its CA file
-and licenses into an XISO. A separate CMake C++ consumer linked through
+Xbox SDK under MSYS2. A CMake C++ consumer linked through
 `xbdk_import_pkgconfig()` and found both trust assets through pkg-config.
 
 On December 8, 2026, an Xbox probe using [fetch.c](fetch.c) ran in xemu 0.8.140
 with user-mode networking, the host UTC clock, OpenSSL 4.1.0, and the sample's
 jitterentropy source. The guest used the exact URLs returned by
 `driver_firmware_release()` for the publisher requests.
+
+For the shared-storage check, the same probe disc booted before and after a
+separate installer disc copied the PEM to the virtual hard drive. The probe
+disc carried no PEM. The installer reached the shared file through `Q:\`,
+and the probe reserved `Q:\` to verify the same file was accessible through
+`R:\`. The trusted, publisher, certificate rejection, HTTPS redirect, and
+missing bundle cases were rerun with that layout.
 
 | Guest check | Observed result |
 | --- | --- |
@@ -58,11 +65,11 @@ jitterentropy source. The guest used the exact URLs returned by
 | HTTPS-to-HTTP redirect through `httpbingo.org` | Redirect rejected |
 | Body limit set to 15 bytes | Oversized response rejected |
 | Host listener stalled the TLS handshake | Connection timed out after 10 seconds. With cancellation enabled, the request returned `CURLE_ABORTED_BY_CALLBACK` in 316 ms. |
-| Separate XISO without `cacert.pem` | `CURLE_SSL_CACERT_BADFILE` named `D:\cacert.pem` |
+| Console missing its CA bundle | `CURLE_SSL_CACERT_BADFILE` |
 
 The driver-firmware OpenSSL downloader also fetched the pinned 199,891-byte
 Microsoft CAB into memory. Its SHA-256 matched the release pin. The same
-downloader returned `XBDK_FIRMWARE_TLS_ERROR` on the XISO without the bundle.
+downloader returned `XBDK_FIRMWARE_TLS_ERROR` without the bundle.
 The probe stopped after checking the downloaded bytes.
 
 A host-side run of Sunshine-client's existing parser produced 71 Microsoft

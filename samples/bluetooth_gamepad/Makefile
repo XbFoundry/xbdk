@@ -5,4 +5,3 @@ NXDK_DIR ?= $(CURDIR)/../..
 NXDK_PACKAGES = sdl3 driver-firmware jitterentropy
 
 include $(NXDK_DIR)/Makefile
-include $(CURDIR)/../https-trust.mk

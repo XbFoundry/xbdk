@@ -2,10 +2,7 @@
 #ifndef XBDK_CURL_CONFIG_H
 #define XBDK_CURL_CONFIG_H
 
-#include <nxdk/ca-certificates.h>
-
 #define CURL_OS "Xbox"
-#define CURL_CA_BUNDLE XBDK_CA_CERTIFICATES_FILE
 #define USE_OPENSSL 1
 #define CURL_DISABLE_OPENSSL_AUTO_LOAD_CONFIG 1
 #define USE_LWIPSOCK 1

@@ -6,4 +6,3 @@ NXDK_PACKAGES = xbox-wireless xbox-wireless-firmware jitterentropy
 NXDK_SDL = y
 
 include $(NXDK_DIR)/Makefile
-include $(CURDIR)/../https-trust.mk

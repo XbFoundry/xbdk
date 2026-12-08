@@ -5,7 +5,6 @@ NXDK_DIR ?= $(CURDIR)/../..
 NXDK_PACKAGES = libcurl driver-firmware jitterentropy sdl3
 
 include $(NXDK_DIR)/Makefile
-include $(CURDIR)/../https-trust.mk
 
 $(OUTPUT_DIR)/default.xbe: $(OUTPUT_DIR)/libcurl-license.txt
 

@@ -2,11 +2,12 @@
 
 ## Verify public HTTPS servers
 
-Install and deploy the [XBDK CA certificates](../ca-certificates/README.md)
-with your title. Load the bundle with `SSL_CTX_load_verify_file()` and the
-path from `<nxdk/ca-certificates.h>`. This port uses a caller-provided BIO for
-lwIP I/O. The [libcurl package](../libcurl/README.md) provides an HTTP client
-that handles the BIO and uses the same CA file by default.
+Install the [shared XBDK CA bundle](../ca-certificates/README.md) on the
+console. Resolve it with `nxGetCaCertificatesPath()` from
+`<nxdk/ca-certificates.h>`, then call `SSL_CTX_load_verify_file()`. This port
+uses a caller-provided BIO for lwIP I/O. The
+[libcurl package](../libcurl/README.md) handles the BIO and uses the same CA
+file by default.
 
 ## Configure entropy on Xbox
 

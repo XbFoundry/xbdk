@@ -12,8 +12,8 @@ to offer setup. Use `driver_firmware_release(target)` for the version,
 download URL, and terms.
 
 Call `driver_firmware_prepare(target, &callbacks)` on a worker owned by the
-title, with networking and an entropy source configured. Ship the
-[XBDK CA bundle](../ca-certificates/README.md) beside the title's XBE.
+title, with networking and an entropy source configured. Install the
+[shared XBDK CA bundle](../ca-certificates/README.md) once on the console.
 Downloads require a valid certificate chain and hostname and return
 `XBDK_FIRMWARE_TLS_ERROR` if the bundle cannot be loaded or TLS fails. The approval
 callback runs before any download and indicates whether local files would be

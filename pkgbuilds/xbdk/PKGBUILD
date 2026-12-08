@@ -3,7 +3,7 @@
 pkgname=xbdk
 pkgver=${XBDK_SDK_VERSION:-0}
 pkgrel=2
-pkgdesc='XBDK runtime sources, tooling, and build system'
+pkgdesc='SDK runtime sources, tooling, and build system'
 arch=('xbox')
 url='https://github.com/XbFoundry/xbdk'
 license=(

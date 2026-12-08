@@ -235,11 +235,12 @@ DriverFirmwareResult firmware_download(const FirmwareDownload *download, uint8_t
     }
 
     DriverFirmwareResult result = XBDK_FIRMWARE_TLS_ERROR;
+    char ca_file[XBDK_CA_CERTIFICATES_PATH_LENGTH];
     SSL_CTX *context = SSL_CTX_new(TLS_client_method());
     SSL *ssl = NULL;
     BIO_METHOD *method = NULL;
     if (context && SSL_CTX_set_min_proto_version(context, TLS1_2_VERSION) &&
-        SSL_CTX_load_verify_file(context, XBDK_CA_CERTIFICATES_FILE)) {
+        nxGetCaCertificatesPath(ca_file) && SSL_CTX_load_verify_file(context, ca_file)) {
         SSL_CTX_set_verify(context, SSL_VERIFY_PEER, NULL);
         ssl = SSL_new(context);
         method = BIO_meth_new(BIO_TYPE_SOURCE_SINK | BIO_get_new_index(), "xbdk lwIP socket");

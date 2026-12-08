@@ -1,0 +1,62 @@
+Subject: Use the XBDK shared CA file by default
+
+--- a/lib/vtls/openssl.c
++++ b/lib/vtls/openssl.c
+@@ -28,6 +28,10 @@
+ #include "curl_setup.h"
+ 
+ #ifdef USE_OPENSSL
++
++#ifdef NXDK
++#include <nxdk/ca-certificates.h>
++#endif
+ 
+ #include "urldata.h"
+ #include "curl_trc.h"
+@@ -1612,6 +1616,10 @@
+ }
+ #endif
+ 
++#ifdef NXDK
++static char xbdk_default_ca_file[XBDK_CA_CERTIFICATES_PATH_LENGTH];
++#endif
++
+ /**
+  * Global SSL init
+  *
+@@ -1632,6 +1640,12 @@
+ #endif
+     0;
+   OPENSSL_init_ssl(flags, NULL);
++
++#ifdef NXDK
++  /* Resolve shared storage during curl_global_init(), before title workers. */
++  if(!nxGetCaCertificatesPath(xbdk_default_ca_file))
++    xbdk_default_ca_file[0] = '\0';
++#endif
+ 
+ #ifndef HAVE_KEYLOG_UPSTREAM
+   Curl_tls_keylog_open();
+@@ -2990,11 +3004,21 @@
+ {
+   struct ssl_filter_config *conn_config = Curl_ssl_cf_get_filter_config(cf);
+   CURLcode result = CURLE_OK;
+-  const char * const ssl_cafile =
++  const char *ssl_cafile =
+     /* CURLOPT_CAINFO_BLOB overrides CURLOPT_CAINFO */
+     (conn_config->ca_info_blob ? NULL : conn_config->CAfile);
+   const char * const ssl_capath = conn_config->CApath;
+   bool have_native_check = FALSE;
++
++#ifdef NXDK
++  if(!ssl_cafile && !ssl_capath && !conn_config->ca_info_blob) {
++    if(!xbdk_default_ca_file[0]) {
++      failf(data, "cannot mount XBDK shared trust at E:\\xbdk\\certs");
++      return CURLE_SSL_CACERT_BADFILE;
++    }
++    ssl_cafile = xbdk_default_ca_file;
++  }
++#endif
+ 
+   octx->store_is_empty = TRUE;
+   if(conn_config->native_ca_store) {
