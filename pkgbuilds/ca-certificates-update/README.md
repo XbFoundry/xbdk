@@ -36,16 +36,3 @@ indicates whether the bundle is current, updated, installed from the SDK,
 cached after a failed refresh, or unavailable. Only titles linked with the
 initializer carry the seed. Every title that uses the shared trust store
 can use the resulting bundle regardless of its build SDK version.
-
-## Validation
-
-In xemu 0.8.140, a title built with the November 5, 2026 seed installed it
-offline, then fetched and installed the December 3 upstream bundle on an
-online launch. A fresh online install also used the November seed to
-authenticate the download. The next check recognized the current digest.
-An offline launch and an intentionally mismatched upstream checksum each
-preserved the installed December bundle. The probe checked the on-disk
-SHA-256 after every launch. Both the Makefile sample and the CMake C++ link
-test built against the installed package. The HTTPS sample booted from a
-fresh virtual disk, provisioned the shared bundle during startup, and fetched
-both publisher terms in the same launch.

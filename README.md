@@ -105,6 +105,10 @@ to build recipes from `pkgbuilds/<package>/PKGBUILD` against this SDK checkout.
 Recipes declare the console architecture with `arch=('xbox')` and stage files
 under `$pkgdir$XBOX_PREFIX`. The original Xbox package prefix is `/opt/xbfoundry/xbox`.
 
+Packages for XBDK-owned libraries use `pkgver=${XBDK_SDK_VERSION:-0}` to
+follow the SDK version. Packages for upstream libraries and data use the
+upstream release, revision, or snapshot date.
+
 ### Build a local repository
 
 On Arch Linux, install Git and the SDK build prerequisites and put

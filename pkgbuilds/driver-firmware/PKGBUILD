@@ -1,8 +1,8 @@
 # Maintainer: XbFoundry (https://github.com/XbFoundry/xbdk/issues)
 
 pkgname=driver-firmware
-pkgver=1.0
-pkgrel=2
+pkgver=${XBDK_SDK_VERSION:-0}
+pkgrel=1
 pkgdesc='On-demand provisioning of pinned driver firmware'
 arch=('xbox')
 url='https://github.com/XbFoundry/xbdk'
