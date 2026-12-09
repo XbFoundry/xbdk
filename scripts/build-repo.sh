@@ -21,7 +21,7 @@ else
 fi
 if [[ -n ${XBDK_SDK_VERSION:-} ]]; then
     # Reuse requires package metadata from the same SDK release.
-    sdk_context=$sdk_context:$sdk_version
+    sdk_context=$(printf '%s\n' "$sdk_context" "$sdk_version" | git -C "$sdk_dir" hash-object --stdin)
 fi
 export XBDK_SOURCE_DIR=$sdk_dir XBDK_SDK_VERSION=$sdk_version XBDK_SDK_BUILD_CONTEXT=$sdk_context
 export XBOX_SDK_PACKAGE=$sdk_package
