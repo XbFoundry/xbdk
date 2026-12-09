@@ -10,13 +10,18 @@ fi
 source "$(dirname -- "${BASH_SOURCE[0]}")/target-config.sh" "$1"
 
 sdk_dir=$(cd -- "$repo_root/$sdk_path" && pwd -P)
+sdk_version=${XBDK_SDK_VERSION:-}
 # Docker builds from a source context and always starts with an empty repository.
 if (( $# == 2 )) && [[ -n ${XBOX_BUILD_CONTEXT:-} ]]; then
     sdk_context=$XBOX_BUILD_CONTEXT
-    sdk_version=0
+    sdk_version=${sdk_version:-0}
 else
     sdk_context=$(bash "$repo_root/scripts/sdk-build-context.sh" "$sdk_dir")
-    sdk_version=$(bash "$repo_root/scripts/sdk-build-context.sh" "$sdk_dir" --version)
+    sdk_version=${sdk_version:-$(bash "$repo_root/scripts/sdk-build-context.sh" "$sdk_dir" --version)}
+fi
+if [[ -n ${XBDK_SDK_VERSION:-} ]]; then
+    # Reuse requires package metadata from the same SDK release.
+    sdk_context=$sdk_context:$sdk_version
 fi
 export XBDK_SOURCE_DIR=$sdk_dir XBDK_SDK_VERSION=$sdk_version XBDK_SDK_BUILD_CONTEXT=$sdk_context
 export XBOX_SDK_PACKAGE=$sdk_package
