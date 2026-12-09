@@ -4,6 +4,11 @@ permissions: {}
 
 on:
   workflow_call:
+    inputs:
+      release_version:
+        description: SDK version from Setup Release.
+        type: string
+        required: false
     outputs:
       ready:
         description: Whether the package repository artifact is ready for SDK smoke tests.
@@ -131,11 +136,13 @@ jobs:
         if: hashFiles('pkgbuilds/*/PKGBUILD') != ''
         env:
           NXDK_REBUILD_ALL: ${{ github.event_name == 'workflow_dispatch' }}
+          XBDK_SDK_VERSION: ${{ inputs.release_version }}
           HAS_SDK_REVISION: ${{ steps.snapshot.outputs.has_sdk_revision }}
         run: |
           useradd --create-home packager
           chown -R packager:packager "$PWD"
           runuser -u packager -- env MAKEFLAGS="-j$(nproc)" NXDK_REBUILD_ALL="$NXDK_REBUILD_ALL" \
+            XBDK_SDK_VERSION="$XBDK_SDK_VERSION" \
             bash scripts/build-repo.sh "$XBOX_ARCH" "$PWD/.work/repository" "$PWD/.work/previous"
           printf '%s\n' "$GITHUB_SHA" > .work/repository/sdk-revision
           printf 'ready=true\n' >> "$GITHUB_OUTPUT"
@@ -262,7 +269,8 @@ jobs:
       needs.package-cmake.result == 'success' &&
       needs.xemu.result == 'success' &&
       needs.build.outputs.publish == 'true' &&
-      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.event_name == 'push' &&
+      inputs.release_version != '' &&
       github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     permissions:
       contents: read
