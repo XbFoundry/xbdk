@@ -37,145 +37,15 @@ jobs:
         with:
           github_token: ${{ github.token }}
 
-  # Keep the required check name when moving the artifact producer into this workflow.
+  # Both Packages calls retain the required check names of their child jobs.
   package-build:
-    name: Packages / Validate SDK and build packages
+    name: Packages
     needs: release-setup
     permissions:
       contents: read
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    env:
-      PACMAN_BUILDER_REPO: LizardByte/pacman-repo-builder
-      XBOX_ARCH: xbox
-    defaults:
-      run:
-        shell: bash
-    outputs:
-      builder_tag: ${{ steps.builder-release.outputs.tag }}
-      publish: ${{ steps.repository.outputs.publish }}
-      ready: ${{ steps.upload.outcome == 'success' && steps.repository.outputs.ready || '' }}
-    container:
-      image: archlinux/archlinux:base-devel
-    steps:
-      - name: Install build tools
-        run: |
-          pacman -Syu --needed --noconfirm \
-            clang \
-            cmake \
-            git \
-            lld \
-            llvm \
-            nasm \
-            ninja \
-            perl \
-            pkgconf \
-            python
-
-      - name: Checkout
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-
-      - name: Check Bash syntax and run host tests
-        run: |
-          for script in install.sh scripts/*.sh targets/*.conf containers/*/*.sh \
-            share/xbdk/prepare-sdk.sh tests/googletest/run-in-xemu.sh tests/installed-sdk/build.sh; do
-            bash -n "$script"
-          done
-          python -B tests/test_xemu_runner.py
-          bash tests/libusbohci/host/run.sh
-
-      - name: Checkout pinned SDK submodules
-        run: git -c safe.directory="$PWD" submodule update --init --recursive --depth 1 --jobs 8
-
-      - name: Verify SDK submodules
-        run: |
-          status=$(git -c safe.directory="$PWD" submodule status --recursive)
-          printf '%s\n' "$status"
-          if grep -Eq '^[-+U]' <<< "$status"; then
-            echo 'SDK submodules are out of sync.' >&2
-            exit 1
-          fi
-
-      - name: Check whether package recipes are present
-        if: hashFiles('pkgbuilds/*/PKGBUILD') == ''
-        run: echo 'The package repository will be built once package recipes are added.'
-
-      - name: Install GitHub CLI
-        if: hashFiles('pkgbuilds/*/PKGBUILD') != ''
-        run: pacman -S --needed --noconfirm github-cli
-
-      - name: Resolve latest Pacman Repo Builder release
-        id: builder-release
-        if: hashFiles('pkgbuilds/*/PKGBUILD') != ''
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          tag=$(gh api "repos/$PACMAN_BUILDER_REPO/releases/latest" --jq '.tag_name')
-          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
-          printf 'PACMAN_BUILDER_TAG=%s\n' "$tag" >> "$GITHUB_ENV"
-
-      - name: Install Pacman Repo Builder
-        if: hashFiles('pkgbuilds/*/PKGBUILD') != ''
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release download "$PACMAN_BUILDER_TAG" \
-            --repo "$PACMAN_BUILDER_REPO" \
-            --pattern build-pacman-repo \
-            --output "$RUNNER_TEMP/build-pacman-repo"
-          install -Dm755 "$RUNNER_TEMP/build-pacman-repo" /usr/local/bin/build-pacman-repo
-
-      - name: Download published repo snapshot
-        id: snapshot
-        if: hashFiles('pkgbuilds/*/PKGBUILD') != ''
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh api -H 'Accept: application/vnd.github.raw+json' \
-            "repos/$PACMAN_BUILDER_REPO/contents/ci/github-actions/fetch-repo.sh?ref=$PACMAN_BUILDER_TAG" \
-            > "$RUNNER_TEMP/fetch-pacman-repo.sh"
-          bash "$RUNNER_TEMP/fetch-pacman-repo.sh" \
-            "$GITHUB_REPOSITORY" "$XBOX_ARCH-packages" "$XBOX_ARCH" .work/previous
-          has_sdk_revision=false
-          if [[ -s .work/previous/build-state.yaml ]]; then
-            has_sdk_revision=$(gh api "repos/$GITHUB_REPOSITORY/releases/tags/$XBOX_ARCH-packages" \
-              --jq 'any(.assets[]; .name == "sdk-revision")')
-          fi
-          printf 'has_sdk_revision=%s\n' "$has_sdk_revision" >> "$GITHUB_OUTPUT"
-
-      - name: Build Pacman repo
-        id: repository
-        if: hashFiles('pkgbuilds/*/PKGBUILD') != ''
-        env:
-          NXDK_REBUILD_ALL: ${{ github.event_name == 'workflow_dispatch' }}
-          XBDK_SDK_VERSION: ${{ needs.release-setup.outputs.release_version }}
-          HAS_SDK_REVISION: ${{ steps.snapshot.outputs.has_sdk_revision }}
-        run: |
-          useradd --create-home packager
-          chown -R packager:packager "$PWD"
-          runuser -u packager -- env MAKEFLAGS="-j$(nproc)" NXDK_REBUILD_ALL="$NXDK_REBUILD_ALL" \
-            XBDK_SDK_VERSION="$XBDK_SDK_VERSION" \
-            bash scripts/build-repo.sh "$XBOX_ARCH" "$PWD/.work/repository" "$PWD/.work/previous"
-          printf '%s\n' "$GITHUB_SHA" > .work/repository/sdk-revision
-          printf 'ready=true\n' >> "$GITHUB_OUTPUT"
-          if [[ $HAS_SDK_REVISION != true ]] ||
-             ! cmp -s .work/previous/build-state.yaml .work/repository/build-state.yaml ||
-             ! cmp -s .work/previous/build-context .work/repository/build-context; then
-            printf 'publish=true\n' >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Upload Pacman repo
-        id: upload
-        if: steps.repository.outputs.ready == 'true'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
-        with:
-          name: ${{ env.XBOX_ARCH }}-pacman-repository
-          path: .work/repository
-          include-hidden-files: true
-          if-no-files-found: error
+    uses: ./.github/workflows/build_packages.yml
+    with:
+      release_version: ${{ needs.release-setup.outputs.release_version }}
 
   packages:
     name: Packages
