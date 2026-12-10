@@ -28,12 +28,13 @@ options=(
     '!buildflags'
 )
 _mspack_version=0.11alpha
+_mspack_dir="libmspack-$_mspack_version/libmspack"
 source=(
     'driver-firmware.c'
     'driver-firmware.h'
     'firmware-download.c'
     'firmware-download.h'
-    "https://www.cabextract.org.uk/libmspack/libmspack-$_mspack_version.tar.gz"
+    "libmspack-$_mspack_version-github.tar.gz::https://github.com/kyz/libmspack/archive/refs/tags/v$_mspack_version.tar.gz"
     'https://www.gnu.org/licenses/gpl-3.0.txt'
 )
 sha256sums=(
@@ -41,7 +42,7 @@ sha256sums=(
     '71c243ed0606edd6c892fd5b63699096571f37ccf0ac0207350b823687bca672'
     'e8250d07c09973cf5c4611c85c1ebbe1ca92dddd3d0a6228d6e685226060a361'
     'a69e1ce5275baf82a2ebd42b38a65c765694fd6b0c974876c6a747dda4cf7f38'
-    '70dd1fb2f0aecc36791b71a1e1840e62173079eadaa081192d1c323a0eeea21b'
+    '81e462fc2377bdac5e652e950321ddf90eb47f9ce5f7ba1a6155a227f4828eac'
     '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986'
 )
 
@@ -54,7 +55,7 @@ prepare() {
 build() {
     local prefix=${XBOX_PACKAGE_PREFIX:?Install the target XBDK packages first}
     export PATH="${NXDK_DIR:?Prepare the XBDK SDK before building this package}/bin:$PATH"
-    local mspack="$srcdir/libmspack-$_mspack_version/mspack"
+    local mspack="$srcdir/$_mspack_dir/mspack"
     local source_file object
     local -a objects=()
     for source_file in "$srcdir/"{driver-firmware,firmware-download}.c \
@@ -83,7 +84,7 @@ package() {
     install -Dm644 "$srcdir/driver-firmware.lib" "$prefix/lib/driver-firmware.lib"
     install -Dm644 "$srcdir/driver-firmware.h" "$prefix/include/driver-firmware.h"
     install -Dm644 "$srcdir/gpl-3.0.txt" "$prefix/share/licenses/$pkgname/GPL-3.0.txt"
-    install -Dm644 "$srcdir/libmspack-$_mspack_version/COPYING.LIB" "$prefix/share/licenses/$pkgname/LGPL-2.1.txt"
+    install -Dm644 "$srcdir/$_mspack_dir/COPYING.LIB" "$prefix/share/licenses/$pkgname/LGPL-2.1.txt"
     install -d "$prefix/lib/pkgconfig"
     cat > "$prefix/lib/pkgconfig/$pkgname.pc" <<EOF
 prefix=\${pcfiledir}/../..
