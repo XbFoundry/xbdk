@@ -37,14 +37,29 @@ jobs:
         with:
           github_token: ${{ github.token }}
 
-  packages:
+  # Both Packages calls retain the required check names of their child jobs.
+  package-build:
     name: Packages
     needs: release-setup
+    permissions:
+      contents: read
+    uses: ./.github/workflows/build_packages.yml
+    with:
+      release_version: ${{ needs.release-setup.outputs.release_version }}
+
+  packages:
+    name: Packages
+    needs:
+      - release-setup
+      - package-build
     permissions:
       contents: read
     uses: ./.github/workflows/packages.yml
     with:
       release_version: ${{ needs.release-setup.outputs.release_version }}
+      builder_tag: ${{ needs.package-build.outputs.builder_tag }}
+      publish: ${{ needs.package-build.outputs.publish == 'true' }}
+      ready: ${{ needs.package-build.outputs.ready == 'true' }}
     secrets:
       GH_BOT_TOKEN: ${{ secrets.GH_BOT_TOKEN }}
       PACMAN_SIGNING_PRIVATE_KEY: ${{ secrets.PACMAN_SIGNING_PRIVATE_KEY }}
@@ -52,8 +67,8 @@ jobs:
 
   installed-sdk:
     name: Installed SDK
-    needs: packages
-    if: ${{ !cancelled() && needs.packages.outputs.ready == 'true' }}
+    needs: package-build
+    if: needs.package-build.outputs.ready == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/test_installed_sdk.yml
@@ -89,6 +104,7 @@ jobs:
     name: Publish XBDK prerelease
     needs:
       - release-setup
+      - packages
       - installed-sdk
       - samples
     if: ${{ needs.release-setup.outputs.publish_release == 'true' }}
