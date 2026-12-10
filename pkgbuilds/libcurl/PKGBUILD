@@ -27,7 +27,7 @@ options=(
     '!buildflags'
 )
 source=(
-    "https://curl.se/download/curl-$pkgver.tar.xz"
+    "https://github.com/curl/curl/releases/download/curl-${pkgver//./_}/curl-$pkgver.tar.xz"
     '0001-xbdk-platform.patch'
     '0002-xbdk-shared-ca.patch'
     'curl.mk'
