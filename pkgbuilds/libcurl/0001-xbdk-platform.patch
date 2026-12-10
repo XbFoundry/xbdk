@@ -1,0 +1,250 @@
+Subject: Use XBDK sockets, threads, and monotonic clock
+
+--- a/include/curl/curl.h
++++ b/include/curl/curl.h
+@@ -71,10 +71,12 @@
+ #endif
+ 
+ /* The include stuff here below is mainly for time_t! */
++#ifndef NXDK
+ #include <sys/types.h>
++#endif
+ #include <time.h>
+ 
+-#if defined(_WIN32) && !defined(_WIN32_WCE) && !defined(__CYGWIN__)
++#if defined(_WIN32) && !defined(_WIN32_WCE) && !defined(__CYGWIN__) && !defined(NXDK)
+ #if !(defined(_WINSOCKAPI_) || defined(_WINSOCK_H) || \
+       defined(__LWIP_OPT_H__) || defined(LWIP_HDR_OPT_H))
+ /* The check above prevents the winsock2.h inclusion if winsock.h already was
+@@ -99,7 +101,9 @@
+ #include <sys/select.h>
+ #endif
+ 
+-#ifndef _WIN32
++#if defined(NXDK)
++#include <lwip/sockets.h>
++#elif !defined(_WIN32)
+ #include <sys/socket.h>
+ #include <sys/time.h>
+ #endif
+@@ -139,7 +143,7 @@
+ 
+ #ifndef curl_socket_typedef
+ /* socket typedef */
+-#if defined(_WIN32) && !defined(__LWIP_OPT_H__) && !defined(LWIP_HDR_OPT_H)
++#if defined(_WIN32) && !defined(NXDK) && !defined(__LWIP_OPT_H__) && !defined(LWIP_HDR_OPT_H)
+ typedef SOCKET curl_socket_t;
+ #define CURL_SOCKET_BAD INVALID_SOCKET
+ #else
+--- a/include/curl/system.h
++++ b/include/curl/system.h
+@@ -49,7 +49,15 @@
+  *
+  */
+ 
+-#ifdef __DJGPP__
++#if defined(NXDK)
++#  define CURL_TYPEOF_CURL_OFF_T     long long
++#  define CURL_FORMAT_CURL_OFF_T     "lld"
++#  define CURL_FORMAT_CURL_OFF_TU    "llu"
++#  define CURL_SUFFIX_CURL_OFF_T     LL
++#  define CURL_SUFFIX_CURL_OFF_TU    ULL
++#  define CURL_TYPEOF_CURL_SOCKLEN_T unsigned int
++
++#elif defined(__DJGPP__)
+ #  define CURL_TYPEOF_CURL_OFF_T     long long
+ #  define CURL_FORMAT_CURL_OFF_T     "lld"
+ #  define CURL_FORMAT_CURL_OFF_TU    "llu"
+--- a/lib/curl_setup.h
++++ b/lib/curl_setup.h
+@@ -386,6 +386,10 @@
+ #  include <lwip/init.h>
+ #  include <lwip/sockets.h>
+ #  include <lwip/netdb.h>
++#  ifdef NXDK
++/* CURL_SCLOSE uses lwip_close directly. Leave TLS callback names alone. */
++#    undef close
++#  endif
+ #endif
+ 
+ #ifdef macintosh
+@@ -475,7 +479,9 @@
+ /* Include after setting system macros that may affect type sizes
+    (e.g. 'off_t' or 'time_t'), or suppress warnings
+    (e.g. '_CRT_SECURE_NO_WARNINGS`), but before including sys/stat.h */
++#ifndef NXDK
+ #include <sys/types.h>
++#endif
+ 
+ #ifdef _WIN32
+ #  ifdef HAVE_IO_H
+@@ -646,7 +652,7 @@
+ #endif /* _WIN32 */
+ 
+ /* We want to use mutex when available. */
+-#if defined(HAVE_THREADS_POSIX) || defined(_WIN32)
++#if defined(HAVE_THREADS_POSIX) || defined(_WIN32) || defined(NXDK)
+ #define USE_MUTEX
+ #endif
+ 
+@@ -799,10 +805,12 @@
+ #include <time.h>
+ #include <errno.h>
+ 
++#ifndef NXDK
+ #include <sys/stat.h>
+ 
+ #if !defined(_WIN32) || defined(__MINGW32__)
+ #include <sys/time.h>
++#endif
+ #endif
+ 
+ #ifdef HAVE_IO_H
+@@ -847,7 +855,7 @@
+ #  endif
+ #endif
+ 
+-#ifndef _WIN32
++#if !defined(_WIN32) && !defined(USE_LWIPSOCK)
+ #include <sys/socket.h>  /* also for MSG_NOSIGNAL */
+ #endif
+ 
+--- a/lib/curl_threads.h
++++ b/lib/curl_threads.h
+@@ -26,7 +26,22 @@
+ #include "curl_setup.h"
+ 
+ #ifdef USE_MUTEX
+-#ifdef _WIN32
++#ifdef NXDK
++#include <threads.h>
++#  define CURL_THREAD_RETURN_T   DWORD
++#  define CURL_STDCALL           WINAPI
++#  define curl_mutex_t           mtx_t
++#  define curl_thread_t          HANDLE
++#  define curl_thread_id_t       DWORD
++#  define curl_thread_t_null     (HANDLE)0
++#  define Curl_mutex_init(m)     mtx_init(m, mtx_plain)
++#  define Curl_mutex_acquire(m)  mtx_lock(m)
++#  define Curl_mutex_release(m)  mtx_unlock(m)
++#  define Curl_mutex_destroy(m)  mtx_destroy(m)
++#  define curl_cond_t            cnd_t
++#  define Curl_cond_init(c)      cnd_init(c)
++#  define Curl_cond_destroy(c)   cnd_destroy(c)
++#elif defined(_WIN32)
+ #  define CURL_THREAD_RETURN_T   DWORD
+ #  define CURL_STDCALL           WINAPI
+ #  define curl_mutex_t           CRITICAL_SECTION
+--- a/lib/curl_threads.c
++++ b/lib/curl_threads.c
+@@ -27,7 +27,7 @@
+ 
+ #ifdef USE_THREADS
+ 
+-#ifdef _WIN32
++#if defined(_WIN32) || defined(NXDK)
+ 
+ curl_thread_t Curl_thread_create(
+   CURL_THREAD_RETURN_T(CURL_STDCALL *func)(void *), void *arg)
+@@ -136,7 +136,43 @@
+ 
+ #ifdef USE_MUTEX
+ 
+-#ifdef _WIN32
++#ifdef NXDK
++
++void Curl_cond_signal(cnd_t *c)
++{
++  cnd_signal(c);
++}
++
++void Curl_cond_wait(cnd_t *c, mtx_t *m)
++{
++  cnd_wait(c, m);
++}
++
++CURLcode Curl_cond_timedwait(cnd_t *c, mtx_t *m, uint32_t timeout_ms)
++{
++  struct timespec deadline;
++  int rc;
++  timespec_get(&deadline, TIME_UTC);
++  deadline.tv_nsec += (long)(timeout_ms % 1000) * 1000000L;
++  deadline.tv_sec += timeout_ms / 1000 + deadline.tv_nsec / 1000000000L;
++  deadline.tv_nsec %= 1000000000L;
++  rc = cnd_timedwait(c, m, &deadline);
++  if(rc == thrd_timedout)
++    return CURLE_OPERATION_TIMEDOUT;
++  return rc == thrd_success ? CURLE_OK : CURLE_UNRECOVERABLE_POLL;
++}
++
++curl_thread_id_t Curl_thread_get_current_id(void)
++{
++  return GetCurrentThreadId();
++}
++
++bool Curl_thread_is_current(curl_thread_id_t tid)
++{
++  return tid == GetCurrentThreadId();
++}
++
++#elif defined(_WIN32)
+ 
+ void Curl_cond_signal(CONDITION_VARIABLE *c)
+ {
+--- a/lib/curlx/timeval.c
++++ b/lib/curlx/timeval.c
+@@ -23,7 +23,18 @@
+  ***************************************************************************/
+ #include "curlx/timeval.h"
+ 
+-#ifdef _WIN32
++#ifdef NXDK
++
++#include <xboxkrnl/xboxkrnl.h>
++
++void curlx_pnow(struct curltime *pnow)
++{
++  uint64_t ticks = KeQueryInterruptTime();
++  pnow->tv_sec = (time_t)(ticks / 10000000);
++  pnow->tv_usec = (int)((ticks % 10000000) / 10);
++}
++
++#elif defined(_WIN32)
+ 
+ static LARGE_INTEGER s_time_freq;
+ 
+@@ -254,7 +265,33 @@
+  */
+ CURLcode curlx_gmtime(time_t intime, struct tm *store)
+ {
+-#ifdef _WIN32
++#ifdef NXDK
++  static const int month_start[] = {
++    0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334
++  };
++  LARGE_INTEGER ticks;
++  TIME_FIELDS fields;
++  bool leap;
++  /* RtlTimeToTimeFields uses 100 ns ticks since 1601. */
++#if SIZEOF_TIME_T > 4
++  if(intime < -11644473600LL || intime > 253402300799LL)
++    return CURLE_BAD_FUNCTION_ARGUMENT;
++#endif
++  ticks.QuadPart = (intime + 11644473600LL) * 10000000;
++  RtlTimeToTimeFields(&ticks, &fields);
++  leap = !(fields.Year % 4) &&
++    ((fields.Year % 100) || !(fields.Year % 400));
++  store->tm_year = fields.Year - 1900;
++  store->tm_mon = fields.Month - 1;
++  store->tm_mday = fields.Day;
++  store->tm_wday = fields.Weekday;
++  store->tm_yday = month_start[store->tm_mon] + fields.Day - 1 +
++    (leap && fields.Month > 2);
++  store->tm_hour = fields.Hour;
++  store->tm_min = fields.Minute;
++  store->tm_sec = fields.Second;
++  store->tm_isdst = 0;
++#elif defined(_WIN32)
+   if(gmtime_s(store, &intime)) /* thread-safe */
+     return CURLE_BAD_FUNCTION_ARGUMENT;
+ #elif defined(HAVE_GMTIME_R)

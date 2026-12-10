@@ -39,6 +39,9 @@ COPY pkgbuilds/lwip/ /sdk/pkgbuilds/lwip/
 COPY pkgbuilds/cxxmcp/ /sdk/pkgbuilds/cxxmcp/
 COPY pkgbuilds/jitterentropy/ /sdk/pkgbuilds/jitterentropy/
 COPY pkgbuilds/openssl/ /sdk/pkgbuilds/openssl/
+COPY pkgbuilds/ca-certificates/ /sdk/pkgbuilds/ca-certificates/
+COPY pkgbuilds/ca-certificates-update/ /sdk/pkgbuilds/ca-certificates-update/
+COPY pkgbuilds/libcurl/ /sdk/pkgbuilds/libcurl/
 COPY pkgbuilds/driver-firmware/ /sdk/pkgbuilds/driver-firmware/
 COPY pkgbuilds/libusbohci/ /sdk/pkgbuilds/libusbohci/
 COPY pkgbuilds/libpng/ /sdk/pkgbuilds/libpng/
@@ -57,9 +60,11 @@ RUN useradd --create-home packager \
         '[xbox]' 'Server = file:///build/repository' > /tmp/pacman-xbox.conf \
     && bash scripts/xbdk-pacman.sh /packages /tmp/pacman-xbox.conf -Sy --noconfirm \
         xbdk \
+        ca-certificates-update \
         cxxmcp \
         driver-firmware \
         jitterentropy \
+        libcurl \
         libusbohci \
         lwip \
         openssl \

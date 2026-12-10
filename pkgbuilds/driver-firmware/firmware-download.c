@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "firmware-download.h"
-#include "firmware-roots.h"
 
 #include <errno.h>
 #include <lwip/netdb.h>
 #include <lwip/sockets.h>
+#include <nxdk/ca-certificates.h>
 #include <openssl/ssl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -113,14 +113,6 @@ static long socket_control(BIO *bio, int command, long arg, void *data)
     (void)arg;
     (void)data;
     return command == BIO_CTRL_FLUSH;
-}
-
-static bool add_trusted_root(SSL_CTX *context, const uint8_t *der, size_t length)
-{
-    X509 *root = d2i_X509(NULL, &der, (long)length);
-    const bool added = root && X509_STORE_add_cert(SSL_CTX_get_cert_store(context), root);
-    X509_free(root);
-    return added;
 }
 
 static bool tls_retry(Transfer *transfer, SSL *ssl, int result)
@@ -243,13 +235,12 @@ DriverFirmwareResult firmware_download(const FirmwareDownload *download, uint8_t
     }
 
     DriverFirmwareResult result = XBDK_FIRMWARE_TLS_ERROR;
+    char ca_file[XBDK_CA_CERTIFICATES_PATH_LENGTH];
     SSL_CTX *context = SSL_CTX_new(TLS_client_method());
     SSL *ssl = NULL;
     BIO_METHOD *method = NULL;
     if (context && SSL_CTX_set_min_proto_version(context, TLS1_2_VERSION) &&
-        add_trusted_root(context, digicert_g2, sizeof(digicert_g2)) &&
-        add_trusted_root(context, digicert_g3, sizeof(digicert_g3)) &&
-        add_trusted_root(context, sectigo_r46, sizeof(sectigo_r46))) {
+        nxGetCaCertificatesPath(ca_file) && SSL_CTX_load_verify_file(context, ca_file)) {
         SSL_CTX_set_verify(context, SSL_VERIFY_PEER, NULL);
         ssl = SSL_new(context);
         method = BIO_meth_new(BIO_TYPE_SOURCE_SINK | BIO_get_new_index(), "xbdk lwIP socket");

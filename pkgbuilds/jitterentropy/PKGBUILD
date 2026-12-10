@@ -2,8 +2,8 @@
 
 pkgname=jitterentropy
 pkgver=3.8.0pre.gfbbe36ed
-pkgrel=2
-pkgdesc='Opt-in CPU jitter entropy provider for Xbox applications'
+pkgrel=3
+pkgdesc='Opt-in CPU timing jitter entropy provider'
 arch=('xbox')
 url='https://github.com/smuellerDD/jitterentropy-library'
 license=(

@@ -1,0 +1,86 @@
+# Maintainer: XbFoundry (https://github.com/XbFoundry/xbdk/issues)
+
+pkgname=ca-certificates-update
+pkgver=${XBDK_SDK_VERSION:-0}
+pkgrel=1
+pkgdesc='Startup initialization and refresh for the shared CA bundle'
+arch=('xbox')
+url='https://github.com/XbFoundry/xbdk'
+license=(
+    'MIT'
+    'MPL-2.0'
+)
+depends=(
+    'ca-certificates'
+    'libcurl'
+    'lwip'
+    'openssl'
+)
+makedepends=(
+    'xbdk'
+    'clang'
+    'llvm'
+)
+options=(
+    'staticlibs'
+    '!strip'
+    '!debug'
+    '!lto'
+    '!buildflags'
+)
+source=(
+    'ca-certificates-update.c'
+    'ca-certificates-update.h'
+)
+sha256sums=(
+    '8ad4891e8d55e2747e3be605083d256b2c48f2e0be88fdff5a3ed2edbd1cd413'
+    '179c955fff9948f2ede2da51ba7acba5175632ce5d24f26da5473eb639e98174'
+)
+
+prepare() {
+    local prefix=${XBOX_PACKAGE_PREFIX:?Install the CA certificates package first}
+    local license_path="$prefix/share/licenses/ca-certificates/MPL-2.0.txt"
+    # Embed the package's verified seed so the initializer also works offline.
+    od -An -v -tu1 "$prefix/share/ca-certificates/cacert.pem" > "$srcdir/ca-bootstrap.bytes"
+    od -An -v -tu1 "$license_path" > "$srcdir/ca-license.bytes"
+    local asset
+    for asset in ca-bootstrap ca-license; do
+        awk '{for (i = 1; i <= NF; i++) printf "%s,", $i; print ""}' "$srcdir/$asset.bytes" > "$srcdir/$asset.inl"
+    done
+}
+
+build() {
+    local prefix=${XBOX_PACKAGE_PREFIX:?Install the target XBDK packages first}
+    export PATH="${NXDK_DIR:?Prepare the XBDK SDK before building this package}/bin:$PATH"
+    nxdk-cc -O2 -DCURL_STATICLIB -I"$prefix/include" -I"$prefix/include/lwip" \
+        -c "$srcdir/$pkgname.c" -o "$srcdir/$pkgname.obj"
+    llvm-lib "-out:$srcdir/$pkgname.lib" "$srcdir/$pkgname.obj"
+}
+
+check() {
+    local symbols
+    symbols=$(llvm-nm --defined-only --extern-only --format=posix "$srcdir/$pkgname.lib")
+    grep -q '^_nxInitCaCertificates ' <<< "$symbols"
+}
+
+package() {
+    local prefix=$pkgdir${XBOX_PREFIX:-/opt/xbfoundry/xbox}
+    local licenses=$prefix/share/licenses/$pkgname
+    install -Dm644 "$srcdir/$pkgname.lib" "$prefix/lib/$pkgname.lib"
+    install -Dm644 "$srcdir/$pkgname.h" "$prefix/include/nxdk/$pkgname.h"
+    install -Dm644 "$NXDK_DIR/LICENSES/MIT.txt" "$licenses/MIT.txt"
+    install -Dm644 "$XBOX_PACKAGE_PREFIX/share/licenses/ca-certificates/MPL-2.0.txt" "$licenses/MPL-2.0.txt"
+    install -d "$prefix/lib/pkgconfig"
+    cat > "$prefix/lib/pkgconfig/$pkgname.pc" <<EOF
+prefix=\${pcfiledir}/../..
+libdir=\${prefix}/lib
+includedir=\${prefix}/include
+
+Name: XBDK CA Certificates Initialization
+Description: $pkgdesc
+Version: $pkgver
+Requires.private: ca-certificates libcurl lwip openssl
+Libs: \${libdir}/$pkgname.lib
+Cflags: -I\${includedir}
+EOF
+}

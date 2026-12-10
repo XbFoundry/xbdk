@@ -1,9 +1,9 @@
 # Maintainer: XbFoundry (https://github.com/XbFoundry/xbdk/issues)
 
 pkgname=driver-firmware
-pkgver=1.0
+pkgver=${XBDK_SDK_VERSION:-0}
 pkgrel=1
-pkgdesc='On-demand provisioning of pinned driver firmware for the original Xbox'
+pkgdesc='On-demand provisioning of pinned driver firmware'
 arch=('xbox')
 url='https://github.com/XbFoundry/xbdk'
 license=(
@@ -11,6 +11,7 @@ license=(
     'LGPL-2.1-only'
 )
 depends=(
+    'ca-certificates'
     'lwip'
     'openssl'
 )
@@ -33,39 +34,18 @@ source=(
     'firmware-download.c'
     'firmware-download.h'
     "https://www.cabextract.org.uk/libmspack/libmspack-$_mspack_version.tar.gz"
-    'https://cacerts.digicert.com/DigiCertGlobalRootG2.crt'
-    'https://cacerts.digicert.com/DigiCertGlobalRootG3.crt'
-    'http://crt.sectigo.com/SectigoPublicServerAuthenticationRootR46.crt'
     'https://www.gnu.org/licenses/gpl-3.0.txt'
 )
 sha256sums=(
     'd514dc9fe214fb1c72d65d0d12a23fec7f99a6cf2e0427850dfa1746303c673a'
     '71c243ed0606edd6c892fd5b63699096571f37ccf0ac0207350b823687bca672'
-    '33037922a583821fb09327cc4710659a8f912a0931d58e2f054980fc4f11f900'
+    'e8250d07c09973cf5c4611c85c1ebbe1ca92dddd3d0a6228d6e685226060a361'
     'a69e1ce5275baf82a2ebd42b38a65c765694fd6b0c974876c6a747dda4cf7f38'
     '70dd1fb2f0aecc36791b71a1e1840e62173079eadaa081192d1c323a0eeea21b'
-    'cb3ccbb76031e5e0138f8dd39a23f9de47ffc35e43c1144cea27d46a5ab1cb5f'
-    '31ad6648f8104138c738f39ea4320133393e3a18cc02296ef97c2ac9ef6731d0'
-    '7bb647a62aeeac88bf257aa522d01ffea395e0ab45c73f93f65654ec38f25a06'
     '3972dc9744f6499f0f9b2dbf76696f2ae7ad8af9b23dde66d6af86c9dfb36986'
 )
 
 prepare() {
-    local name file
-    local -A roots=(
-        [digicert_g2]=DigiCertGlobalRootG2.crt
-        [digicert_g3]=DigiCertGlobalRootG3.crt
-        [sectigo_r46]=SectigoPublicServerAuthenticationRootR46.crt
-    )
-    {
-        for name in digicert_g2 digicert_g3 sectigo_r46; do
-            file=${roots[$name]}
-            printf 'static const unsigned char %s[] = {\n' "$name"
-            od -An -v -t x1 "$srcdir/$file" | sed -E 's/([[:xdigit:]]{2})/0x\1,/g'
-            printf '};\n'
-        done
-    } > "$srcdir/firmware-roots.h"
-
     # The CAB decoder's stdio backend uses 32-bit fseek/ftell on Xbox.
     install -d "$srcdir/mspack-compat/sys"
     printf '#pragma once\ntypedef long off_t;\n' > "$srcdir/mspack-compat/sys/types.h"
@@ -113,7 +93,7 @@ includedir=\${prefix}/include
 Name: XBDK Driver Firmware
 Description: $pkgdesc
 Version: $pkgver
-Requires: openssl lwip
+Requires: ca-certificates openssl lwip
 Libs: \${libdir}/driver-firmware.lib
 Cflags: -I\${includedir}
 EOF

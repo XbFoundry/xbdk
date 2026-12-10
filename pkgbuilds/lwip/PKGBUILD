@@ -2,8 +2,8 @@
 
 pkgname=lwip
 pkgver=2.2.1
-pkgrel=3
-pkgdesc='Lightweight TCP/IP stack with the Xbox Ethernet integration'
+pkgrel=4
+pkgdesc='Lightweight TCP/IP stack with Ethernet integration'
 arch=('xbox')
 url='https://savannah.nongnu.org/projects/lwip/'
 license=(
