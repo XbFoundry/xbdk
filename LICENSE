@@ -1,0 +1,17 @@
+XBDK license notices
+====================
+
+XBDK contains components distributed under several licenses. For a particular
+file or component, use its SPDX identifiers, copyright notices, accompanying
+.license files, or component-specific license text. The referenced terms
+govern the files and components they cover.
+
+License information in this repository:
+
+- LICENSES/ contains the project's common license texts and the NVIDIA Cg
+  redistribution terms.
+- pkgbuilds/ contains package-specific notices, including the files
+  pkgbuilds/libusbohci/LICENSE.xid, pkgbuilds/lwip/LICENSE.xbdk, and
+  pkgbuilds/ttf-vegur/LICENSE.
+- .gitmodules lists dependencies with their own upstream license notices.
+- The Credits section of README.md lists upstream sources and their licenses.
