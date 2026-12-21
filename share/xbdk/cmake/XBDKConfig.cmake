@@ -14,7 +14,7 @@ if(NOT TARGET XBDK::Runtime)
 
     add_library(XBDK::Pbkit STATIC IMPORTED GLOBAL)
     set_target_properties(XBDK::Pbkit PROPERTIES
-        IMPORTED_LOCATION "${NXDK_DIR}/lib/libpbkit.lib"
+        IMPORTED_LOCATION "${NXDK_DIR}/lib/pbkit.lib"
         INTERFACE_LINK_LIBRARIES XBDK::Runtime)
 
     add_library(XBDK::WinMM STATIC IMPORTED GLOBAL)
@@ -25,7 +25,7 @@ if(NOT TARGET XBDK::Runtime)
 
     add_library(XBDK::AutomountD STATIC IMPORTED GLOBAL)
     set_target_properties(XBDK::AutomountD PROPERTIES
-        IMPORTED_LOCATION "${NXDK_DIR}/lib/libnxdk_automount_d.lib"
+        IMPORTED_LOCATION "${NXDK_DIR}/lib/nxdk_automount_d.lib"
         INTERFACE_LINK_LIBRARIES XBDK::Runtime
         INTERFACE_LINK_OPTIONS "-include:_automount_d_drive")
 endif()

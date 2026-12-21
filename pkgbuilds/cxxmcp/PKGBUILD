@@ -50,6 +50,7 @@ build() {
     local prefix=${XBOX_PACKAGE_PREFIX:?Install the target XBDK packages first}
     cmake -S "$srcdir/cxxmcp-$pkgver" -B "$srcdir/build" -G Ninja \
         --toolchain "$prefix/share/xbdk/cmake/toolchain.cmake" \
+        -DXBDK_STATIC_LIBRARY_PREFIX=lib \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_INSTALL_LIBDIR=lib \
         -DXBDK_CXX_EXCEPTIONS=ON \

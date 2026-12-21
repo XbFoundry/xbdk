@@ -41,6 +41,7 @@ build() {
     MSYS2_ARG_CONV_EXCL='-DCMAKE_INSTALL_PREFIX=' cmake \
         -S "$srcdir/SDL_image-release-$pkgver" -B "$srcdir/build" -G Ninja \
         --toolchain "$prefix/share/xbdk/cmake/toolchain.cmake" \
+        -DXBDK_STATIC_LIBRARY_PREFIX=lib \
         -DCMAKE_INSTALL_PREFIX="${XBOX_PREFIX:-/opt/xbfoundry/xbox}" \
         -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
         -DSDLIMAGE_VENDORED=OFF -DSDLIMAGE_RELOCATABLE=ON -DSDLIMAGE_STRICT=ON \

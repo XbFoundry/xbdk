@@ -2,6 +2,7 @@
 #include <hal/video.h>
 #include <nxdk/mount.h>
 #include <nxdk/quit.h>
+#include <windows.h>
 #include <cstdio>
 
 namespace {
@@ -21,6 +22,26 @@ class FramebufferReserve : public testing::Test {
 };
 
 } // namespace
+
+TEST(XbdkFileTime, RoundTripsLocalTime)
+{
+    const FILETIME utc = {0x89ABCDEF, 0x01D90000};
+    FILETIME local = {};
+    FILETIME result = {};
+    ASSERT_TRUE(FileTimeToLocalFileTime(&utc, &local));
+    ASSERT_TRUE(LocalFileTimeToFileTime(&local, &result));
+    EXPECT_EQ(result.dwLowDateTime, utc.dwLowDateTime);
+    EXPECT_EQ(result.dwHighDateTime, utc.dwHighDateTime);
+}
+
+TEST(XbdkFileTime, RejectsMissingArguments)
+{
+    FILETIME time = {};
+    EXPECT_FALSE(LocalFileTimeToFileTime(nullptr, &time));
+    EXPECT_EQ(GetLastError(), static_cast<DWORD>(ERROR_INVALID_PARAMETER));
+    EXPECT_FALSE(LocalFileTimeToFileTime(&time, nullptr));
+    EXPECT_EQ(GetLastError(), static_cast<DWORD>(ERROR_INVALID_PARAMETER));
+}
 
 TEST(XbdkQuit, RequiresAllDefaultButtonsOnTheSameController)
 {

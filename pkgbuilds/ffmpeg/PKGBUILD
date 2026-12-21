@@ -33,7 +33,7 @@ source=(
 sha256sums=(
     '0ac7c9b9806b58eda00a528dcba316a2f33d291d949438900efa811d04b051bd'
     '4051a5cad8f73e69f01c73770215252063ff10a972f2caf25c78ce74061e5410'
-    '985cd08d5a3123014ed9ef851a83efcc3c7b354ce030f7b89aafbcca4dd5b20b'
+    '7f6acef07aa6c91156890d83c33b4c2508c4a1d77e19dba118c53966f643f568'
     'a49738566180fe40fc19a9addac54c2a96bc5dae3dd70ce6b14d159cd121d7a4'
     'fcb7f470829b0719ed7c1b781be1e9b8a31951ee234544f25dfa184aa559a7aa'
 )
@@ -57,9 +57,9 @@ build() {
     export PATH="${NXDK_DIR:?Prepare the XBDK SDK before building this package}/bin:$PATH"
     # Configure links target executables to probe the SDK, without running them.
     make --no-print-directory -f "$NXDK_DIR/Makefile" \
-        "$NXDK_DIR/lib/libpdclib.lib" "$NXDK_DIR/lib/libxboxrt.lib" \
-        "$NXDK_DIR/lib/libwinapi.lib" "$NXDK_DIR/lib/libnxdk_hal.lib" \
-        "$NXDK_DIR/lib/xboxkrnl/libxboxkrnl.lib"
+        "$NXDK_DIR/lib/pdclib.lib" "$NXDK_DIR/lib/xboxrt.lib" \
+        "$NXDK_DIR/lib/winapi.lib" "$NXDK_DIR/lib/nxdk_hal.lib" \
+        "$NXDK_DIR/lib/xboxkrnl.lib"
 
     cd "$srcdir/FFmpeg-n$pkgver"
     mkdir -p "$srcdir/tmp"

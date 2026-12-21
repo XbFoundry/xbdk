@@ -79,6 +79,7 @@ jobs:
           test -z "${PKG_CONFIG_PATH:-}"
           command -v nxdk-cc
           command -v nxdk-cxx
+          test "$(nxdk-nproc)" -gt 0
 
       - name: Verify SDK-only installation
         if: matrix.setup == 'sdk-only'
@@ -131,7 +132,7 @@ jobs:
           if [[ $TEST_ZLIB == ON ]]; then
             test -f cmake-build-installed/zlib-link.exe
           fi
-          test ! -e "$prefix/share/xbdk/sdk/lib/libnxdk.lib"
+          test ! -e "$prefix/share/xbdk/sdk/lib/nxdk.lib"
 
       - name: Verify standalone Pacman setup
         if: github.event_name == 'pull_request' && matrix.setup == 'with-zlib'

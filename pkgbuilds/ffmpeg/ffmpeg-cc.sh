@@ -17,9 +17,9 @@ done
 # supplied by the SDK Makefile.
 if [ "$link" -eq 1 ]; then
     set -- "$@" -Wl,-entry:main,-subsystem:windows \
-        "$NXDK_DIR/lib/libpdclib.lib" "$NXDK_DIR/lib/libxboxrt.lib" \
-        "$NXDK_DIR/lib/libwinapi.lib" "$NXDK_DIR/lib/libnxdk_hal.lib" \
-        "$NXDK_DIR/lib/xboxkrnl/libxboxkrnl.lib"
+        "$NXDK_DIR/lib/pdclib.lib" "$NXDK_DIR/lib/xboxrt.lib" \
+        "$NXDK_DIR/lib/winapi.lib" "$NXDK_DIR/lib/nxdk_hal.lib" \
+        "$NXDK_DIR/lib/xboxkrnl.lib"
 fi
 
 # Use plain LLD for configure's test executables.

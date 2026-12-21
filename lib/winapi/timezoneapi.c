@@ -270,9 +270,9 @@ BOOL SystemTimeToFileTime (const SYSTEMTIME *lpSystemTime, LPFILETIME lpFileTime
     return TRUE;
 }
 
-BOOL FileTimeToLocalFileTime (const FILETIME *lpFileTime, LPFILETIME lpLocalFileTime)
+static BOOL AdjustFileTimeBias (const FILETIME *input, LPFILETIME output, BOOL toLocal)
 {
-    if (!lpFileTime || !lpLocalFileTime) {
+    if (!input || !output) {
         SetLastError(ERROR_INVALID_PARAMETER);
         return FALSE;
     }
@@ -280,19 +280,24 @@ BOOL FileTimeToLocalFileTime (const FILETIME *lpFileTime, LPFILETIME lpLocalFile
     TIME_ZONE_INFORMATION timeZoneInformation;
     GetTimeZoneInformation(&timeZoneInformation);
 
-    // Get the timezone offset bias in 100-nanosecond intervals
-    LARGE_INTEGER offset;
-    offset.QuadPart = timeZoneInformation.Bias;
-    offset.QuadPart *= 60LL * 10000000LL;
+    // Convert the base bias from minutes to 100-nanosecond intervals. Neither direction accounts for DST.
+    const LONGLONG offset = timeZoneInformation.Bias * 60LL * 10000000LL;
+    ULARGE_INTEGER fileTime;
+    fileTime.LowPart = input->dwLowDateTime;
+    fileTime.HighPart = input->dwHighDateTime;
+    fileTime.QuadPart += toLocal ? -offset : offset;
 
-    LARGE_INTEGER fileTime;
-    fileTime.LowPart = lpFileTime->dwLowDateTime;
-    fileTime.HighPart = lpFileTime->dwHighDateTime;
-
-    // Adjust the file time by the timezone offset. This function does not account for DST.
-    fileTime.QuadPart -= offset.QuadPart;
-
-    lpLocalFileTime->dwLowDateTime = fileTime.LowPart;
-    lpLocalFileTime->dwHighDateTime = fileTime.HighPart;
+    output->dwLowDateTime = fileTime.LowPart;
+    output->dwHighDateTime = fileTime.HighPart;
     return TRUE;
+}
+
+BOOL FileTimeToLocalFileTime (const FILETIME *lpFileTime, LPFILETIME lpLocalFileTime)
+{
+    return AdjustFileTimeBias(lpFileTime, lpLocalFileTime, TRUE);
+}
+
+BOOL LocalFileTimeToFileTime (const FILETIME *lpLocalFileTime, LPFILETIME lpFileTime)
+{
+    return AdjustFileTimeBias(lpLocalFileTime, lpFileTime, FALSE);
 }

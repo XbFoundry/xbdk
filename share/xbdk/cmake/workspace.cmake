@@ -37,8 +37,8 @@ function(_xbdk_prepare_workspace prefix libcxx_build exceptions)
     endif()
 
     set(runtime_ready TRUE)
-    foreach(library IN ITEMS libwinapi libxboxrt libpdclib libnxdk_hal libnxdk libpbkit
-            libnxdk_automount_d ${libcxx_build} winmm xboxkrnl/libxboxkrnl)
+    foreach(library IN ITEMS winapi xboxrt pdclib nxdk_hal nxdk pbkit
+            nxdk_automount_d ${libcxx_build} winmm xboxkrnl)
         if(NOT EXISTS "${sdk}/lib/${library}.lib")
             set(runtime_ready FALSE)
         endif()

@@ -2,6 +2,12 @@ cmake_minimum_required(VERSION 3.24)
 
 project(xbdk_cmake_toolchain LANGUAGES C CXX)
 
+if(NOT CMAKE_STATIC_LIBRARY_PREFIX STREQUAL "")
+    message(FATAL_ERROR "Xbox static libraries should use the name.lib convention.")
+endif()
+find_library(XBOX_KERNEL_ARCHIVE NAMES xboxkrnl PATHS "${NXDK_DIR}/lib"
+    NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH NO_CACHE REQUIRED)
+
 option(XBDK_TEST_INSTALLED_SDK "Exercise the installed XBDK CMake package" OFF)
 
 add_executable(hello-c ../../samples/hello/main.c)
@@ -18,6 +24,9 @@ endif()
 include(CheckCSourceCompiles)
 check_c_source_compiles([=[
     #include <stdio.h>
+    #if !defined(NXDK) || XBOX != 1
+    #error Missing Xbox target defines
+    #endif
     int main(void) { return puts("xbdk"); }
 ]=] XBDK_CMAKE_CAN_LINK)
 if(NOT XBDK_CMAKE_CAN_LINK)

@@ -65,7 +65,7 @@ set(CMAKE_CXX_COMPILER_RANLIB "${CMAKE_RANLIB}")
 # Keep the Xbox ABI flags in sync with bin/nxdk-cc and bin/nxdk-cxx.
 string(CONCAT CMAKE_C_FLAGS_INIT
     "--target=${CMAKE_C_COMPILER_TARGET} -march=pentium3 -ffreestanding -nostdlib -fno-builtin "
-    "-Wno-builtin-macro-redefined -DNXDK -D__STDC__=1 -U__STDC_NO_THREADS__")
+    "-Wno-builtin-macro-redefined -DNXDK -DXBOX=1 -D__STDC__=1 -U__STDC_NO_THREADS__")
 set(CMAKE_CXX_FLAGS_INIT "${CMAKE_C_FLAGS_INIT}")
 foreach(language IN ITEMS C CXX)
     # CMake leaves the configuration flags empty for Clang's MSVC Xbox target.

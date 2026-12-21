@@ -31,6 +31,16 @@ also exports this prefix.
 
 ### Link SDK and Xbox package libraries
 
+The SDK now builds runtime archives directly in `$NXDK_DIR/lib` without the
+`lib` prefix. For example, `lib/libpbkit.lib` becomes `lib/pbkit.lib` and
+`lib/xboxkrnl/libxboxkrnl.lib` becomes `lib/xboxkrnl.lib`. Update hard-coded
+paths and use a fresh build directory when upgrading. The SDK Makefile and
+CMake targets already use the new paths.
+
+CMake static libraries default to `name.lib`. Use
+`-DXBDK_STATIC_LIBRARY_PREFIX=lib` to keep producing `libname.lib`.
+`find_library` accepts both forms, including existing Xbox packages.
+
 Use CMake package discovery for the SDK targets in your Xbox build:
 
 ~~~cmake
